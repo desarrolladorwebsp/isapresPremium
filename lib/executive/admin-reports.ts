@@ -227,20 +227,11 @@ export function buildAdminReports(input: {
       }
     }
 
-    if (client.pipelineStatus === "PAUSADO") continue;
+    if (client.pipelineStatus === "PAUSADO" || client.pipelineStatus === "PERDIDO" || client.pipelineStatus === "RECEPCIONADO") continue;
 
-    if (client.nextCallAt && isoInPeriod(client.nextCallAt, input.period)) {
+    if (client.nextCallAt && isZoomScheduledMeeting(client) && isoInPeriod(client.nextCallAt, input.period)) {
       const urgency = agendaUrgencyFromIso(client.nextCallAt);
-      const includeMeeting =
-        urgency === "due_today" ||
-        urgency === "upcoming" ||
-        (urgency === "overdue" && isZoomScheduledMeeting(client));
-      if (
-        includeMeeting &&
-        (urgency === "overdue" ||
-          urgency === "due_today" ||
-          urgency === "upcoming")
-      ) {
+      if (urgency !== "done") {
         bumpUrgency(ensureRow(client), "zoom", urgency);
       }
     }

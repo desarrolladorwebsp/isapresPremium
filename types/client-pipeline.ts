@@ -50,6 +50,9 @@ export interface UpdateClientPipelineInput {
   clientProfile?: import("@/types/client-profile").ClientProfileInput;
   /** ISO datetime o null para limpiar. */
   nextCallAt?: string | null;
+  /** Cierra la gestión de una reunión realizada en el CRM. */
+  completeZoomMeeting?: boolean;
+  expectedMeetingStart?: string;
   /** Recordatorio / gestión libre (ISO) o null para limpiar. */
   reminderAt?: string | null;
   reminderNote?: string | null;
@@ -69,6 +72,7 @@ export interface RedirectClientToPremiumInput {
   contactMethod: ClientContactMethod;
   /** Fecha/hora solicitada de atención (ISO). Queda en `nextCallAt` del Premium. */
   appointmentAt: string;
+  zoomTeam?: import("@/lib/calendly/labels").CalendlyTeamId;
 }
 
 /**

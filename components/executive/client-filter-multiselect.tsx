@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { joinClasses } from "@/lib/utils";
 import { ui } from "@/lib/ui-tokens";
 
@@ -8,11 +9,12 @@ type Option<T extends string> = { value: T; label: string };
 
 /** Checkbox group: normal Tab/Space navigation, Escape and outside click close. */
 export function ClientFilterMultiselect<T extends string>({
-  label, summary, options, selected, onChange, resetValues, resetLabel = "Restablecer",
+  label, summary, compactSummary, options, selected, onChange, resetValues, resetLabel = "Restablecer",
   hint,
 }: {
   label: string;
   summary: string;
+  compactSummary: string;
   options: readonly Option<T>[];
   selected: readonly T[];
   onChange: (values: T[]) => void;
@@ -41,7 +43,7 @@ export function ClientFilterMultiselect<T extends string>({
   }, [open]);
 
   return (
-    <div ref={rootRef} className="relative w-full min-w-0 lg:w-auto lg:min-w-28 lg:max-w-56 lg:flex-1"
+    <div ref={rootRef} className="relative w-full min-w-0 lg:w-auto lg:flex-auto"
       onKeyDown={(event) => {
         if (event.key === "Escape" && open) {
           event.stopPropagation();
@@ -50,11 +52,13 @@ export function ClientFilterMultiselect<T extends string>({
         }
       }}>
       <button ref={triggerRef} type="button" aria-label={label}
+        title={summary} aria-describedby={`${panelId}-summary`}
         aria-expanded={open} aria-controls={panelId}
         onClick={() => setOpen(current => !current)}
-        className={joinClasses("flex h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-sm sm:h-9 lg:px-2.5", ui.input)}>
-        <span className="truncate" title={summary}>{summary}</span>
-        <span aria-hidden="true" className="text-[10px] text-muted">▾</span>
+        className={joinClasses("flex h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-left sm:h-9 lg:gap-0.5 lg:px-1 min-[72rem]:gap-1 min-[72rem]:px-1.5 min-[85rem]:px-2 hover:border-primary/50", ui.input)}>
+        <span id={`${panelId}-summary`} className="truncate lg:sr-only">{summary}</span>
+        <span className="hidden truncate lg:block">{compactSummary}</span>
+        <ChevronDown aria-hidden className="size-3.5 shrink-0" />
       </button>
       {open ? (
         <div id={panelId} role="group" aria-label={label}

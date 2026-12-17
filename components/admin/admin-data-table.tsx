@@ -413,12 +413,14 @@ export function AdminRefreshButton({
   onClick,
   label = "Actualizar",
   compactMobile = false,
+  iconOnly = false,
   loading = false,
 }: {
   onClick: () => void;
   label?: string;
   /** En mobile/tablet solo ícono; desde `lg` ícono + texto. */
   compactMobile?: boolean;
+  iconOnly?: boolean;
   /** Muestra spinner en el ícono sin vaciar la lista (stale-while-revalidate). */
   loading?: boolean;
 }) {
@@ -427,7 +429,7 @@ export function AdminRefreshButton({
       viewBox="0 0 24 24"
       className={joinClasses(
         "size-4",
-        compactMobile ? "lg:mr-1.5" : "mr-1.5",
+        !iconOnly && (compactMobile ? "lg:mr-1.5" : "mr-1.5"),
         loading ? "animate-spin" : "",
       )}
       fill="none"
@@ -443,7 +445,7 @@ export function AdminRefreshButton({
     </svg>
   );
 
-  if (!compactMobile) {
+  if (!compactMobile && !iconOnly) {
     return (
       <Button
         type="button"
@@ -471,13 +473,14 @@ export function AdminRefreshButton({
       title={loading ? "Actualizando…" : label}
       className={joinClasses(
         touchTarget,
-        "px-0 sm:h-9 sm:min-h-9 sm:min-w-9 lg:min-w-0 lg:px-3",
+        "px-0 sm:h-9 sm:min-h-9 sm:min-w-9",
+        iconOnly ? "border border-border px-0! lg:size-9 lg:min-h-9 lg:min-w-9" : "lg:min-w-0 lg:px-3",
       )}
     >
       {icon}
-      <span className="hidden lg:inline">
+      {!iconOnly && <span className="hidden lg:inline">
         {loading ? "Actualizando…" : label}
-      </span>
+      </span>}
     </Button>
   );
 }

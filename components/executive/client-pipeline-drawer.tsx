@@ -14,6 +14,10 @@ import { ClientAdvisedPlanSection } from "@/components/executive/client-advised-
 import { ClientDocumentsSection } from "@/components/executive/client-documents-section";
 import { ClientPlanSummary } from "@/components/executive/client-plan-summary";
 import { CalendlyInlineEmbed } from "@/components/executive/calendly-inline-embed";
+import { zoomNoticeMessage } from "./zoom-notification-choice";
+import { ZoomMeetingControls } from "@/components/executive/zoom-meeting-controls";
+import { MeetingScheduleModal } from "@/components/executive/meeting-schedule-modal";
+import { meetingInstant, meetingLocalValue } from "@/lib/zoom/schedule";
 import { RescheduleDayAgenda } from "@/components/executive/reschedule-day-agenda";
 import {
   ClientPipelineRoleCard,
@@ -36,12 +40,15 @@ import {
 import {
   fetchCalendlySchedulingLink,
   fetchEligibleExecutives,
+  fetchZoomMeetingOptions,
+  manageZoomMeeting,
   markClientConfirmationCall,
   redirectClientToIsapres,
   redirectClientToPremium,
   redirectClientToZoom,
   updateClientPipeline,
 } from "@/lib/api/admin-client";
+import type { ZoomMeetingOptions } from "@/types/zoom-meeting";
 import { CALENDLY_TEAM_IDS, CALENDLY_TEAM_LABELS, type CalendlyTeamId, isCalendlyTeamId } from "@/lib/calendly/labels";
 import {
   advancePipelineStatus,
@@ -641,8 +648,8 @@ function buildClientAgendaItems(input: {
 
 function formatNextCallFromLocal(localValue: string): string | null {
   if (!localValue.trim()) return null;
-  const date = new Date(localValue);
-  if (Number.isNaN(date.getTime())) return localValue;
+  const date = meetingInstant(localValue);
+  if (!date) return localValue;
   return formatNextCallAt(date.toISOString());
 }
 
@@ -878,6 +885,7 @@ function isZoomScheduleAction(input: {
   rescheduleContactMethod: ClientContactMethod | "";
   preferredContactMethod?: ClientContactMethod | null;
 }): boolean {
+  if (input.rescheduleSource === "premium" && input.rescheduleContactMethod === "WHATSAPP") return false;
   if (
     input.activeFlow === "premium" ||
     input.activeFlow === "zoom" ||
@@ -928,7 +936,7 @@ function buildSaveChangeSummary(input: {
     items.push("Agregar nota de reunión");
   }
 
-  const originalNextCall = toDatetimeLocalValue(client.nextCallAt);
+  const originalNextCall = meetingLocalValue(client.nextCallAt);
   if (nextCallLocal !== originalNextCall) {
     if (!nextCallLocal.trim()) {
       items.push(
@@ -938,7 +946,7 @@ function buildSaveChangeSummary(input: {
       );
     } else {
       const when =
-        formatNextCallFromLocal(nextCallLocal) ?? nextCallLocal;
+        formatNextCallAt(meetingInstant(nextCallLocal)?.toISOString()) ?? nextCallLocal;
       items.push(
         originalNextCall
           ? scheduleIsZoom
@@ -951,7 +959,7 @@ function buildSaveChangeSummary(input: {
     }
   } else if (rescheduleNote.trim() && nextCallLocal.trim()) {
     const when =
-      formatNextCallFromLocal(nextCallLocal) ?? nextCallLocal;
+      formatNextCallAt(meetingInstant(nextCallLocal)?.toISOString()) ?? nextCallLocal;
     items.push(
       scheduleIsZoom
         ? `Confirmar reunión Zoom para ${when}`
@@ -1237,6 +1245,11 @@ export function ClientPipelineDrawer({
   } | null>(null);
   const [calendlyError, setCalendlyError] = useState<string | null>(null);
   const [calendlyBookedHint, setCalendlyBookedHint] = useState(false);
+  const [zoomTeam, setZoomTeam] = useState<CalendlyTeamId | "">("");
+  const [zoomSetup, setZoomSetup] = useState<{ clientId: string; options: ZoomMeetingOptions } | null>(null);
+  const [zoomSetupError, setZoomSetupError] = useState<string | null>(null);
+  const [notifyZoomEdit, setNotifyZoomEdit] = useState(false);
+  const [zoomSetupAttempt, setZoomSetupAttempt] = useState(0);
   const [showCloseForm, setShowCloseForm] = useState(false);
   const [flowActionModal, setFlowActionModal] = useState<FlowActionKind | null>(
     null,
@@ -1275,7 +1288,7 @@ export function ClientPipelineDrawer({
     if (showNoAnswer || showRedirect || showSendToZoom || showSendToIsapres || showLost) {
       return true;
     }
-    if (toDatetimeLocalValue(client.nextCallAt) !== nextCallLocal) return true;
+    if (meetingLocalValue(client.nextCallAt) !== nextCallLocal) return true;
     if (rescheduleNote.trim()) return true;
     if (meetingNote.trim()) return true;
     if (
@@ -1329,7 +1342,7 @@ export function ClientPipelineDrawer({
     if (!open || !client) return;
     setPipelineStatus(client.pipelineStatus ?? "NUEVO");
     setChecklist(client.checklist ?? buildDefaultClientChecklist());
-    const nextClosedRecord = client.closedRecord ?? buildEmptyClosedRecord();
+    const nextClosedRecord = client.closedRecord ? { ...client.closedRecord } : buildEmptyClosedRecord();
     const advisedPlan = client.advisedPlan ?? client.requestedPlan;
     if (advisedPlan && !nextClosedRecord.isapre.trim()) {
       nextClosedRecord.isapre = advisedPlan.isapre;
@@ -1338,7 +1351,7 @@ export function ClientPipelineDrawer({
     }
     setClosedRecord(nextClosedRecord);
     setPipelineNotes(client.pipelineNotes ?? "");
-    setNextCallLocal(toDatetimeLocalValue(client.nextCallAt));
+    setNextCallLocal(meetingLocalValue(client.nextCallAt));
     setReminderAtLocal(toDatetimeLocalValue(client.reminderAt));
     setReminderNoteLocal(client.reminderNote ?? "");
     setRescheduleNote("");
@@ -1358,6 +1371,8 @@ export function ClientPipelineDrawer({
     setCalendlyLinkInfo(null);
     setCalendlyError(null);
     setCalendlyBookedHint(false);
+    setZoomTeam("");
+    setZoomSetupError(null);
     setCalendlyTeamId(
       client.calendlyTeam && isCalendlyTeamId(client.calendlyTeam)
         ? client.calendlyTeam
@@ -1403,12 +1418,12 @@ export function ClientPipelineDrawer({
       setShowLost(false);
       setLostSource(null);
       setPendingConfirm(null);
-      setNextCallLocal(toDatetimeLocalValue(client.nextCallAt));
+      setNextCallLocal(meetingLocalValue(client.nextCallAt));
       setRescheduleNote("");
       if (canManagePremium) {
         setShowReschedule(true);
         setRescheduleSource("premium");
-        setRescheduleContactMethod(client.preferredContactMethod ?? "");
+        setRescheduleContactMethod(client.preferredContactMethod ?? "ZOOM");
       } else {
         setShowReschedule(true);
         setRescheduleSource("zoom");
@@ -1518,19 +1533,37 @@ export function ClientPipelineDrawer({
     };
   }, [open, canManagePremium]);
 
-  useEffect(() => {
-    const needsCalendly =
-      open &&
-      client &&
-      ((showRedirect && redirectContactMethod === "ZOOM") ||
-        (showReschedule &&
-          rescheduleSource === "premium" &&
-          rescheduleContactMethod === "ZOOM") ||
-        (showReschedule && rescheduleSource === "zoom"));
+  const zoomClientId = client?.id;
+  const needsZoomSetup = open && Boolean(zoomClientId) && (
+    (showRedirect && redirectContactMethod === "ZOOM") ||
+    (showReschedule && (rescheduleSource === "zoom" || rescheduleContactMethod === "ZOOM"))
+  );
+  const zoomOptions = zoomSetup?.clientId === zoomClientId ? zoomSetup?.options : undefined;
 
-    if (!needsCalendly || !client) {
-      return;
-    }
+  useEffect(() => {
+    if (!needsZoomSetup || !zoomClientId) return;
+    let ignore = false;
+    void fetchZoomMeetingOptions(zoomClientId).then((options) => {
+      if (ignore) return;
+      setZoomSetup({ clientId: zoomClientId, options });
+      setNotifyZoomEdit(false);
+      setZoomSetupError(null);
+      const meeting = options.meeting;
+      if (meeting) {
+        setZoomTeam(meeting.team);
+        setRedirectAppointmentLocal((current) => current || meetingLocalValue(meeting.startsAt));
+      }
+    }).catch((error: unknown) => {
+      if (!ignore) {
+        setZoomSetup(null);
+        setZoomSetupError(error instanceof Error ? error.message : "No se pudo consultar Zoom.");
+      }
+    });
+    return () => { ignore = true; };
+  }, [needsZoomSetup, zoomClientId, zoomSetupAttempt]);
+
+  useEffect(() => {
+    if (!needsZoomSetup || !client || zoomOptions?.enabled !== false) return;
 
     let cancelled = false;
     setCalendlyBusy(true);
@@ -1580,11 +1613,8 @@ export function ClientPipelineDrawer({
   }, [
     open,
     client?.id,
-    showRedirect,
-    redirectContactMethod,
-    showReschedule,
-    rescheduleSource,
-    rescheduleContactMethod,
+    needsZoomSetup,
+    zoomOptions?.enabled,
     calendlyTeamId,
   ]);
 
@@ -1633,7 +1663,7 @@ export function ClientPipelineDrawer({
               item.startsWith("Canal de reunión"),
           );
         const whenLabel =
-          formatNextCallFromLocal(nextCallLocal) ?? nextCallLocal;
+          formatNextCallAt(meetingInstant(nextCallLocal)?.toISOString()) ?? nextCallLocal;
         const isReschedule = changes.some(
           (item) =>
             item.startsWith("Reagendar") || item.startsWith("Editar reunión"),
@@ -1789,8 +1819,7 @@ export function ClientPipelineDrawer({
               ]
             : [
                 "Se registra la reunión Zoom como confirmada",
-                "Se limpia la fecha de reunión pendiente",
-                "Estado → Contactado (si aplica)",
+                ...(client.zoomJoinUrl ? ["Se mantiene el horario de la reunión"] : ["Se limpia la fecha de reunión pendiente", "Estado → Contactado (si aplica)"]),
                 "Queda registro en el historial",
                 "Puedes agregar una anotación opcional",
               ],
@@ -1898,6 +1927,29 @@ export function ClientPipelineDrawer({
 
   function renderCalendlyZoomPanel(context: "redirect" | "reschedule") {
     if (!client) return null;
+    if (!zoomOptions) {
+      return zoomSetupError ? (
+        <div className="space-y-2" role="alert">
+          <p className="text-sm text-destructive">{zoomSetupError}</p>
+          <Button type="button" variant="ghost" onClick={() => setZoomSetupAttempt((attempt) => attempt + 1)}>Reintentar</Button>
+        </div>
+      ) : <p className="text-sm text-muted" role="status">Cargando opciones de Zoom…</p>;
+    }
+    if (zoomOptions.enabled) {
+      return <ZoomMeetingControls
+        key={zoomOptions.meeting?.id ?? client.id}
+        options={zoomOptions}
+        clientEmail={client.email}
+        notifyEdit={notifyZoomEdit}
+        setNotifyEdit={setNotifyZoomEdit}
+        team={zoomTeam}
+        busy={actionBusy || saving}
+        redirect={context === "redirect"}
+        onSelect={setZoomTeam}
+        onRefresh={() => void handleZoomMeetingAction("refresh")}
+        onCancel={(notify) => void handleZoomMeetingAction("cancel", notify)}
+      />;
+    }
 
     const hasScheduledCall = Boolean(client.nextCallAt);
     const isEditingExistingZoom =
@@ -2085,6 +2137,79 @@ export function ClientPipelineDrawer({
     );
   }
 
+  async function handleZoomMeetingAction(action: "refresh" | "cancel", notify = false) {
+    const meeting = zoomOptions?.meeting;
+    if (!client || !meeting || actionBusy || saving) return;
+    setActionBusy(true);
+    try {
+      const result = await manageZoomMeeting(client.id, action === "cancel"
+        ? { action, meetingId: meeting.id, expectedStart: meeting.startsAt, notifyClient: notify,
+            expectedEmail: notify ? client.email?.trim() : undefined }
+        : { action, meetingId: meeting.id });
+      setNotifyZoomEdit(false);
+      setZoomSetup((current) => current?.clientId === client.id
+        ? { clientId: client.id, options: { ...current.options, meeting: result.meeting, legacyPending: false } }
+        : current);
+      setNextCallLocal(meetingLocalValue(result.client.nextCallAt));
+      onUpdated(result.client);
+      onNotify(zoomNoticeMessage(result.meeting ? "Reunión verificada en Zoom." : "Reunión Zoom cancelada.",
+        action === "refresh" && result.emailStatus === "skipped" ? undefined : result.emailStatus), result.emailStatus === "failed" ? "error" : "success");
+    } catch (error) {
+      setZoomSetupAttempt((attempt) => attempt + 1);
+      onNotify(error instanceof Error ? error.message : "No se pudo gestionar la reunión Zoom.", "error");
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function saveDirectZoom(startsAt: string) {
+    if (!client || !zoomOptions || saving || actionBusy) return false;
+    if (zoomOptions.legacyPending) {
+      onNotify("Gestiona la reserva anterior desde Calendly.", "error");
+      return false;
+    }
+    const meeting = zoomOptions.meeting;
+    if (meeting?.status === "CREATING") {
+      onNotify("Consulta Zoom para verificar la reserva pendiente.", "error");
+      return false;
+    }
+    if (meeting && client.nextCallAt !== meeting.startsAt) {
+      onNotify("La reunión cambió. Consulta Zoom antes de editarla.", "error");
+      return false;
+    }
+    if (!meeting && !zoomTeam) {
+      onNotify("Selecciona un equipo Zoom.", "error");
+      return false;
+    }
+    setSaving(true);
+    try {
+      const note = rescheduleNote.trim();
+      const result = await manageZoomMeeting(client.id, meeting
+        ? { action: "reschedule", meetingId: meeting.id, startsAt, note, expectedStart: meeting.startsAt,
+            notifyClient: notifyZoomEdit, expectedEmail: notifyZoomEdit ? client.email?.trim() : undefined }
+        : { action: "schedule", team: zoomTeam as CalendlyTeamId, startsAt, note });
+      setZoomSetup({ clientId: client.id, options: { ...zoomOptions, meeting: result.meeting } });
+      setNextCallLocal(meetingLocalValue(result.client.nextCallAt));
+      setPipelineStatus(result.client.pipelineStatus ?? "NUEVO");
+      setRescheduleNote("");
+      setShowReschedule(false);
+      setRescheduleSource(null);
+      setFlowActionModal(null);
+      onUpdated(result.client);
+      setNotifyZoomEdit(false);
+      onNotify(zoomNoticeMessage(meeting ? "Reunión actualizada en Zoom." : "Reunión agendada en Zoom.", result.emailStatus),
+        result.emailStatus === "failed" ? "error" : "success");
+      if (shouldCloseAfterSave) onClose();
+      return true;
+    } catch (error) {
+      setZoomSetupAttempt((attempt) => attempt + 1);
+      onNotify(error instanceof Error ? error.message : "No se pudo agendar la reunión Zoom.", "error");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleSave(options?: { forceClose?: boolean }) {
     if (!client) return;
     const closing =
@@ -2102,16 +2227,16 @@ export function ClientPipelineDrawer({
       }
     }
 
-    const originalNextCall = toDatetimeLocalValue(client.nextCallAt);
+    const originalNextCall = meetingLocalValue(client.nextCallAt);
     const nextCallChanged = nextCallLocal !== originalNextCall;
     let nextCallIso: string | null = null;
     if (nextCallLocal.trim()) {
-      const nextCallDate = new Date(nextCallLocal);
-      if (Number.isNaN(nextCallDate.getTime())) {
+      const nextCallDate = meetingInstant(nextCallLocal);
+      if (!nextCallDate) {
         onNotify("La fecha del próximo llamado no es válida.", "error");
         return;
       }
-      nextCallIso = nextCallDate.toISOString();
+      nextCallIso = !nextCallChanged && client.nextCallAt ? client.nextCallAt : nextCallDate.toISOString();
     }
 
     const contactMethodChanged =
@@ -2133,6 +2258,14 @@ export function ClientPipelineDrawer({
       rescheduleContactMethod,
       preferredContactMethod: client.preferredContactMethod,
     });
+
+    if (showReschedule && !closing && (rescheduleSource === "zoom" || rescheduleContactMethod === "ZOOM")) {
+      if (!zoomOptions) {
+        onNotify("Espera a que carguen las opciones de Zoom.", "error");
+        return false;
+      }
+      if (zoomOptions.enabled && nextCallIso) return saveDirectZoom(nextCallIso);
+    }
 
     let notesToSave: string | null | undefined;
     let lastCallOutcome: string | null | undefined;
@@ -2249,6 +2382,7 @@ export function ClientPipelineDrawer({
       if (shouldCloseAfterSave) {
         onClose();
       }
+      return true;
     } catch (error) {
       onNotify(
         error instanceof Error ? error.message : "No se pudo guardar.",
@@ -2465,8 +2599,8 @@ export function ClientPipelineDrawer({
     setActionBusy(true);
     try {
       let updated = await markClientConfirmationCall(client.id, {
-        outcome:
-          "Confirmación Zoom realizada: cliente recordado de la reunión Premium.",
+        expectedStart: client.nextCallAt ?? null,
+        outcome: client.confirmationCallAt ? "Confirmación Zoom realizada: cliente recordado de la reunión Premium." : "Reunión Zoom confirmada.",
       });
       const annotation = annotationNote?.trim();
       if (annotation) {
@@ -2501,7 +2635,7 @@ export function ClientPipelineDrawer({
     const annotation = confirmZoomNote.trim();
 
     // Prioriza el llamado de confirmación Zoom si está pendiente.
-    if (client.confirmationCallAt) {
+    if (client.confirmationCallAt || (client.zoomJoinUrl && client.nextCallAt)) {
       const ok = await handleMarkConfirmationCall(annotation);
       if (ok) setConfirmZoomNote("");
       return;
@@ -2673,6 +2807,7 @@ export function ClientPipelineDrawer({
       setShowCloseForm(false);
       onUpdated(updated);
       onNotify("Estado actualizado: Perdido.");
+      return true;
     } catch (error) {
       onNotify(
         error instanceof Error ? error.message : "No se pudo actualizar el estado.",
@@ -2710,6 +2845,15 @@ export function ClientPipelineDrawer({
       onNotify("Selecciona el método de contacto: Zoom o WhatsApp.", "error");
       return;
     }
+    if (redirectContactMethod === "ZOOM" && !zoomOptions) {
+      onNotify("Espera a que carguen las opciones de Zoom.", "error");
+      return false;
+    }
+    const directTeam = zoomOptions?.meeting?.team || zoomTeam;
+    if (redirectContactMethod === "ZOOM" && zoomOptions?.enabled && !directTeam) {
+      onNotify("Selecciona un equipo Zoom.", "error");
+      return false;
+    }
     if (!redirectAppointmentLocal.trim()) {
       onNotify(
         "Indica la fecha y hora en que el cliente solicitó ser atendido.",
@@ -2717,8 +2861,8 @@ export function ClientPipelineDrawer({
       );
       return;
     }
-    const appointmentDate = new Date(redirectAppointmentLocal);
-    if (Number.isNaN(appointmentDate.getTime())) {
+    const appointmentDate = meetingInstant(redirectAppointmentLocal);
+    if (!appointmentDate) {
       onNotify("La fecha de atención solicitada no es válida.", "error");
       return;
     }
@@ -2729,15 +2873,18 @@ export function ClientPipelineDrawer({
         executiveAccountId: redirectTargetId,
         contactMethod: redirectContactMethod,
         appointmentAt: appointmentDate.toISOString(),
+        ...(redirectContactMethod === "ZOOM" && zoomOptions?.enabled && directTeam ? { zoomTeam: directTeam } : {}),
       });
-      onNotify("Cliente redirigido a Isapres Premium.");
+      onNotify(zoomNoticeMessage("Cliente redirigido a Isapres Premium.", updated.emailStatus), updated.emailStatus === "failed" ? "error" : "success");
       if (onRedirected) {
         onRedirected(updated);
       } else {
         onUpdated(updated);
         onClose();
       }
+      return true;
     } catch (error) {
+      if (redirectContactMethod === "ZOOM" && zoomOptions?.enabled) setZoomSetupAttempt((attempt) => attempt + 1);
       onNotify(
         error instanceof Error ? error.message : "No se pudo redirigir el cliente.",
         "error",
@@ -2850,7 +2997,7 @@ export function ClientPipelineDrawer({
         );
         return;
       }
-      if (Number.isNaN(new Date(redirectAppointmentLocal).getTime())) {
+      if (!meetingInstant(redirectAppointmentLocal)) {
         onNotify("La fecha de atención solicitada no es válida.", "error");
         return;
       }
@@ -2963,7 +3110,7 @@ export function ClientPipelineDrawer({
       return;
     }
 
-    if (!hasUnsavedChanges) {
+    if (!hasUnsavedChanges && !(showReschedule && zoomOptions?.enabled && zoomTeam)) {
       onNotify("No hay cambios para guardar.", "error");
       return;
     }
@@ -3073,6 +3220,7 @@ export function ClientPipelineDrawer({
   }
 
   function clearManagementPanels() {
+    setNotifyZoomEdit(false);
     setShowNoAnswer(false);
     setShowReschedule(false);
     setRescheduleSource(null);
@@ -3136,6 +3284,8 @@ export function ClientPipelineDrawer({
           pipelineNotes: nextNotes,
           lastCallOutcome: "Reunión realizada",
           nextCallAt: null,
+          completeZoomMeeting: true,
+          expectedMeetingStart: client.nextCallAt ?? undefined,
           clientProfile: buildProfilePayload(),
         });
         setPipelineStatus(nextStatus);
@@ -3243,12 +3393,13 @@ export function ClientPipelineDrawer({
   }
 
   function prepareAgendaReschedulePanels() {
-    setNextCallLocal(toDatetimeLocalValue(client?.nextCallAt));
+    setZoomTeam(zoomOptions?.meeting?.team ?? "");
+    setNextCallLocal(meetingLocalValue(client?.nextCallAt));
     setRescheduleNote("");
     if (canManagePremium) {
       setShowReschedule(true);
       setRescheduleSource("premium");
-      setRescheduleContactMethod(client?.preferredContactMethod ?? "");
+      setRescheduleContactMethod(client?.preferredContactMethod ?? "ZOOM");
       return;
     }
     setShowReschedule(true);
@@ -3379,6 +3530,7 @@ export function ClientPipelineDrawer({
     try {
       if (item.kind === "confirmation") {
         const updated = await markClientConfirmationCall(client.id, {
+          expectedStart: client.nextCallAt ?? null,
           outcome: noteBody.replace(/\.$/, ""),
         });
         const nextNotes = appendPipelineNoteLine(
@@ -3408,7 +3560,7 @@ export function ClientPipelineDrawer({
         pipelineStatus: nextStatus,
         pipelineNotes: nextNotes,
         lastCallOutcome: noteBody.replace(/\.$/, ""),
-        ...(item.kind === "meeting" ? { nextCallAt: null } : {}),
+        ...(item.kind === "meeting" ? { nextCallAt: null, completeZoomMeeting: true, expectedMeetingStart: client.nextCallAt ?? undefined } : {}),
         ...(item.kind === "reminder"
           ? { reminderAt: null, reminderNote: null }
           : {}),
@@ -3486,7 +3638,7 @@ export function ClientPipelineDrawer({
       return;
     }
     const noteExtra = rescheduleNote.trim();
-    await handleSave();
+    if (!await handleSave()) return;
     const detail = noteExtra
       ? `Reagendado. ${noteExtra}`
       : "Reagendado desde agenda.";
@@ -3511,7 +3663,7 @@ export function ClientPipelineDrawer({
         );
         return;
       }
-      await handleRedirect();
+      if (!await handleRedirect()) return;
       markAgendaItemDone(item, "Redirigido a Isapres Premium.");
       closeAgendaActionModal({ keepOutcome: true });
       return;
@@ -3543,7 +3695,7 @@ export function ClientPipelineDrawer({
       );
       return;
     }
-    await handleMarkLost();
+    if (!await handleMarkLost()) return;
     markAgendaItemDone(item, `Marcado perdido · ${reasonLabel}`);
     closeAgendaActionModal({ keepOutcome: true });
   }
@@ -3650,7 +3802,7 @@ export function ClientPipelineDrawer({
 
     try {
       if (action.kind === "save") {
-        await handleSave();
+        if (await handleSave()) setFlowActionModal(null);
         return;
       }
       if (action.kind === "no_contesta") {
@@ -3684,7 +3836,7 @@ export function ClientPipelineDrawer({
       await handleRedirect();
     } finally {
       setPendingConfirm(null);
-      setFlowActionModal(null);
+      if (action.kind !== "save" || flowActionModal !== "reschedule") setFlowActionModal(null);
     }
   }
 
@@ -3704,32 +3856,6 @@ export function ClientPipelineDrawer({
         title: "Dejar una nota",
         description:
           "Queda en anotaciones del cliente, con tu nombre y la fecha.",
-      };
-    }
-    if (flowActionModal === "reschedule") {
-      const isPremiumFlow = activeFlow === "premium";
-      const hasScheduledCall = Boolean(client?.nextCallAt);
-      if (isPremiumFlow) {
-        return {
-          title: hasScheduledCall ? "Editar reunión Zoom" : "Agendar Zoom",
-          description: hasScheduledCall
-            ? "Actualiza fecha u hora de la reunión Zoom."
-            : "Elige fecha y confirma el agendamiento Zoom.",
-        };
-      }
-      if (rescheduleSource === "premium") {
-        return {
-          title: hasScheduledCall ? "Editar llamado" : "Agendar llamado",
-          description: hasScheduledCall
-            ? "Actualiza fecha, canal u hora del llamado."
-            : "Elige fecha, canal y confirma el agendamiento.",
-        };
-      }
-      return {
-        title: hasScheduledCall ? "Editar reunión Zoom" : "Agendar Zoom",
-        description: hasScheduledCall
-          ? "Actualiza fecha u hora de la reunión Zoom sin salir de esta vista."
-          : "Agenda la reunión Zoom sin salir de esta vista.",
       };
     }
     if (flowActionModal === "redirect") {
@@ -4119,112 +4245,6 @@ export function ClientPipelineDrawer({
       );
     }
 
-    if (flowActionModal === "reschedule" && showReschedule) {
-      if (rescheduleSource === "zoom") {
-        return (
-          <div className="space-y-3">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium">Fecha y hora *</span>
-              <Input
-                type="datetime-local"
-                required
-                value={nextCallLocal}
-                onChange={(event) => setNextCallLocal(event.target.value)}
-              />
-            </label>
-            <RescheduleDayAgenda
-              enabled={showReschedule}
-              nextCallLocal={nextCallLocal}
-              excludeClientId={client.id}
-            />
-            {renderCalendlyZoomPanel("reschedule")}
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium">Nota (opcional)</span>
-              <Input
-                value={rescheduleNote}
-                onChange={(event) => setRescheduleNote(event.target.value)}
-                placeholder="Ej. Cliente pidió llamar en la tarde"
-              />
-            </label>
-          </div>
-        );
-      }
-      if (rescheduleSource === "premium") {
-        return (
-          <div className="space-y-3">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium">Fecha y hora *</span>
-              <Input
-                type="datetime-local"
-                required
-                value={nextCallLocal}
-                onChange={(event) => setNextCallLocal(event.target.value)}
-              />
-            </label>
-            <RescheduleDayAgenda
-              enabled={showReschedule}
-              nextCallLocal={nextCallLocal}
-              excludeClientId={client.id}
-            />
-            <fieldset className="space-y-2">
-              <legend className="text-xs font-medium text-foreground">
-                Canal de la reunión *
-              </legend>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {CLIENT_CONTACT_METHOD_OPTIONS.map((option) => {
-                  const selected = rescheduleContactMethod === option.value;
-                  return (
-                    <label
-                      key={option.value}
-                      className={joinClasses(
-                        "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 transition",
-                        selected
-                          ? option.value === "WHATSAPP"
-                            ? "border-[#25D366] bg-[#25D366]/10 ring-1 ring-[#25D366]/30"
-                            : "border-sky-400 bg-sky-50 ring-1 ring-sky-300/50"
-                          : "border-border bg-bg-layout/40 hover:bg-surface-hover",
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="flow-reschedule-contact-method"
-                        className="mt-0.5"
-                        checked={selected}
-                        onChange={() =>
-                          setRescheduleContactMethod(option.value)
-                        }
-                      />
-                      <span>
-                        <span className="block text-xs font-semibold text-foreground">
-                          {option.label}
-                        </span>
-                        <span className="mt-0.5 block text-[11px] text-muted">
-                          {option.value === "WHATSAPP"
-                            ? "Aparecerá en verde en tu calendario."
-                            : "Aparecerá en azul en tu calendario."}
-                        </span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-            {rescheduleContactMethod === "ZOOM"
-              ? renderCalendlyZoomPanel("reschedule")
-              : null}
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium">Nota (opcional)</span>
-              <Input
-                value={rescheduleNote}
-                onChange={(event) => setRescheduleNote(event.target.value)}
-                placeholder="Ej. Cliente pidió llamar en la tarde"
-              />
-            </label>
-          </div>
-        );
-      }
-    }
-
     if (flowActionModal === "redirect" && showRedirect) {
       return (
         <div className="space-y-3">
@@ -4286,7 +4306,7 @@ export function ClientPipelineDrawer({
             : null}
           <label className="block space-y-1.5">
             <span className="text-xs font-medium">
-              Fecha y hora de atención solicitada *
+              Fecha y hora de atención en Chile *
             </span>
             <Input
               type="datetime-local"
@@ -4603,6 +4623,35 @@ export function ClientPipelineDrawer({
       </div>
     ) : null}
 
+    {open && showReschedule && (flowActionModal === "reschedule" || agendaActionModal?.outcome === "reschedule") && (
+      <MeetingScheduleModal
+        client={client}
+        busy={saving || actionBusy || Boolean(pendingConfirm)}
+        zoomOnly={rescheduleSource === "zoom"}
+        channel={rescheduleContactMethod}
+        setChannel={setRescheduleContactMethod}
+        local={nextCallLocal}
+        setLocal={setNextCallLocal}
+        note={rescheduleNote}
+        setNote={setRescheduleNote}
+        options={zoomOptions}
+        team={zoomTeam}
+        setTeam={setZoomTeam}
+        zoomControls={renderCalendlyZoomPanel("reschedule")}
+        onCancel={() => {
+          setNextCallLocal(meetingLocalValue(client.nextCallAt));
+          setRescheduleContactMethod(client.preferredContactMethod ?? "");
+          setRescheduleNote("");
+          if (agendaActionModal) closeAgendaActionModal();
+          else closeFlowActionModal();
+        }}
+        onSave={() => {
+          if (agendaActionModal) void confirmAgendaActionModal();
+          else requestSaveConfirm();
+        }}
+      />
+    )}
+
     <div className="relative z-[80]">
       <AdminFormModal
         open={Boolean(pendingConfirm && confirmCopy)}
@@ -4669,12 +4718,11 @@ export function ClientPipelineDrawer({
 
     <div className="relative z-[60]">
       <AdminFormModal
-        open={Boolean(agendaActionModal)}
+        open={Boolean(agendaActionModal && agendaActionModal.outcome !== "reschedule")}
         title={agendaActionModalCopy().title}
         description={agendaActionModalCopy().description}
         onClose={() => closeAgendaActionModal()}
         size={
-          agendaActionModal?.outcome === "reschedule" ||
           agendaActionModal?.outcome === "redirect"
             ? "xl"
             : "lg"
@@ -4707,7 +4755,7 @@ export function ClientPipelineDrawer({
 
     <div className="relative z-[60]">
       <AdminFormModal
-        open={Boolean(flowActionModal)}
+        open={Boolean(flowActionModal && flowActionModal !== "reschedule")}
         title={flowActionModalCopy().title}
         description={flowActionModalCopy().description}
         onClose={() => {
@@ -4715,7 +4763,7 @@ export function ClientPipelineDrawer({
           closeFlowActionModal();
         }}
         size={
-          flowActionModal === "reschedule" || flowActionModal === "redirect"
+          flowActionModal === "redirect"
             ? "xl"
             : "lg"
         }
@@ -5450,76 +5498,6 @@ export function ClientPipelineDrawer({
       );
     }
 
-    if (outcome === "reschedule") {
-      return (
-        <div className="space-y-3">
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium">Fecha y hora *</span>
-            <Input
-              type="datetime-local"
-              required
-              value={nextCallLocal}
-              onChange={(event) => setNextCallLocal(event.target.value)}
-            />
-          </label>
-          <RescheduleDayAgenda
-            enabled
-            nextCallLocal={nextCallLocal}
-            excludeClientId={client.id}
-          />
-          {rescheduleSource === "premium" ? (
-            <fieldset className="space-y-2">
-              <legend className="text-xs font-medium text-foreground">
-                Canal de la reunión *
-              </legend>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {CLIENT_CONTACT_METHOD_OPTIONS.map((option) => {
-                  const selected = rescheduleContactMethod === option.value;
-                  return (
-                    <label
-                      key={option.value}
-                      className={joinClasses(
-                        "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 transition",
-                        selected
-                          ? option.value === "WHATSAPP"
-                            ? "border-[#25D366] bg-[#25D366]/10 ring-1 ring-[#25D366]/30"
-                            : "border-sky-400 bg-sky-50 ring-1 ring-sky-300/50"
-                          : "border-border bg-bg-layout/40 hover:bg-surface-hover",
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="agenda-reschedule-contact-method"
-                        className="mt-0.5"
-                        checked={selected}
-                        onChange={() => setRescheduleContactMethod(option.value)}
-                      />
-                      <span>
-                        <span className="block text-xs font-semibold text-foreground">
-                          {option.label}
-                        </span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-          ) : null}
-          {rescheduleSource === "zoom" || rescheduleContactMethod === "ZOOM"
-            ? renderCalendlyZoomPanel("reschedule")
-            : null}
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium">Nota (opcional)</span>
-            <Input
-              value={rescheduleNote}
-              onChange={(event) => setRescheduleNote(event.target.value)}
-              placeholder="Ej. Cliente pidió llamar en la tarde"
-            />
-          </label>
-        </div>
-      );
-    }
-
     if (outcome === "redirect" && showRedirect) {
       return (
         <div className="space-y-3">
@@ -5583,7 +5561,7 @@ export function ClientPipelineDrawer({
             : null}
           <label className="block space-y-1.5">
             <span className="text-xs font-medium">
-              Fecha y hora de atención solicitada *
+              Fecha y hora de atención en Chile *
             </span>
             <Input
               type="datetime-local"
@@ -6191,7 +6169,7 @@ export function ClientPipelineDrawer({
 
                     <label className="block space-y-1.5">
                       <span className="text-xs font-medium">
-                        Fecha y hora de atención solicitada *
+                        Fecha y hora de atención en Chile *
                       </span>
                       <Input
                         type="datetime-local"

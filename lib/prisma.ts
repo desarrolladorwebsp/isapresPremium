@@ -17,6 +17,7 @@ const REQUIRED_DELEGATES = [
   "planReview",
   "companyAgreement",
   "calendlyBooking",
+  "zoomMeeting",
   "appMeta",
   "sendpulseBotLine",
   "sendpulseWebhookEvent",

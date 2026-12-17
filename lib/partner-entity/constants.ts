@@ -13,6 +13,7 @@ export const PARTNER_ENTITY_QUERY_PARAM = "entidad";
 export const RESERVED_ROOT_SEGMENTS = new Set([
   "admin",
   "api",
+  "confirmar-zoom",
   "cotizador",
   "embed",
   "empresas",

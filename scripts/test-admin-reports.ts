@@ -131,4 +131,16 @@ const range = buildAdminReports({
 assert.equal(range.totals.pipelineTotal, 1);
 assert.equal(range.totals.zoomOverdue, 0);
 
+const tomorrow = santiagoDateKey(chileNoonIso(1))!;
+const mixed = buildAdminReports({
+  clients: [
+    ...[-1, 0, 1].flatMap(offset => (["WHATSAPP", "ZOOM"] as const).map(preferredContactMethod =>
+      client({ id: preferredContactMethod + offset, preferredContactMethod, nextCallAt: chileNoonIso(offset) }))),
+    ...(["PAUSADO", "PERDIDO", "RECEPCIONADO"] as const).map(pipelineStatus =>
+      client({ id: pipelineStatus, pipelineStatus, preferredContactMethod: "ZOOM", nextCallAt: chileNoonIso(0) })),
+  ],
+  period: { kind: "range", fromDay: yesterday, toDay: tomorrow },
+  selectedExecutiveIds: [],
+});
+assert.deepEqual([mixed.totals.zoomOverdue, mixed.totals.zoomToday, mixed.totals.zoomUpcoming], [1, 1, 1]);
 console.log("OK admin reports");

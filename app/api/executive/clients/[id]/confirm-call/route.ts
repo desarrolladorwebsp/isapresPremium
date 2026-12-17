@@ -19,11 +19,12 @@ export async function POST(request: Request, context: RouteContext) {
     const { id } = await context.params;
     const payload = (await request.json().catch(() => ({}))) as {
       outcome?: string | null;
+      expectedStart?: string | null;
     };
 
     const updated = await markClientConfirmationCall(
       id,
-      { outcome: payload.outcome },
+      { outcome: payload.outcome, expectedStart: payload.expectedStart },
       {
         executiveAccountId: user.id,
         isAdmin: realm === AUTH_REALM.admin,

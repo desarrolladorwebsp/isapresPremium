@@ -8,9 +8,17 @@ import {
   AdminPanelHeader,
   AdminRefreshButton,
 } from "@/components/admin/admin-data-table";
-import { ClientContactMethodBadge } from "@/components/executive/client-contact-method-badge";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ZoomNotificationChoice, zoomNoticeMessage } from "./zoom-notification-choice";
+import type { ZoomEmailStatus } from "@/types/zoom-meeting";
+import { meetingDayStart, meetingTime } from "@/lib/zoom/schedule";
+import { santiagoDateKey } from "@/lib/client-pipeline/agenda-urgency";
+import { manageZoomMeeting } from "@/lib/api/admin-client";
+import { syncClientMutationCache } from "@/lib/query/executive-cache";
 import { ClientPipelineStatusBadge } from "@/components/executive/client-pipeline-status-badge";
 import { ClientRutCell } from "@/components/executive/client-rut-cell";
+import { CalendarZoomEditor } from "./calendar-zoom-editor";
+import type { ExecutiveToastTone } from "@/hooks/use-executive-toast";
 import { Button } from "@/components/ui/button";
 import { useStaffSession } from "@/hooks/use-auth-session";
 import { useExecutiveCalendarQuery } from "@/hooks/query/use-executive-calendar-query";
@@ -26,18 +34,16 @@ import {
 import { openStaffClient } from "@/lib/staff/staff-client-navigation";
 import { horizontalScrollRail, touchTarget, ui } from "@/lib/ui-tokens";
 import { joinClasses } from "@/lib/utils";
-import type { CalendarCallEvent } from "@/types/calendar";
+import { IconBell, IconClock, IconMail, IconPhone, IconUser, IconVideo, IconWhatsApp } from "./executive-icons";
+import type { CalendarCallEvent, CalendarMeetingStatus } from "@/types/calendar";
 import { CLIENT_CONTACT_METHOD_LABELS } from "@/types/client-pipeline";
 import type { ExecutiveKind } from "@/types/staff-account";
 
 type CalendarQuickAction = {
   id: string;
   label: string;
-  variant?: "primary" | "secondary" | "info" | "success" | "warning" | "ghost";
-  href?: string;
-  external?: boolean;
-  onNavigate?: () => void;
-};
+  variant: "secondary" | "info" | "warning" | "danger";
+} & ({ href: string } | { zoom: "copy" | "edit" | "cancel" });
 
 function resolveCalendarProtocolFlow(input: {
   executiveKind: ExecutiveKind | null;
@@ -72,24 +78,22 @@ function buildCalendarQuickActions(input: {
   const clientHref = (gestion?: StaffClientGestionAction) =>
     staffClientHref(event.clientId, { flow, gestion });
 
-  const actions: CalendarQuickAction[] = [];
-  const isWhatsAppCall =
-    event.kind === "call" && event.contactMethod === "WHATSAPP";
-  const isZoomCall =
-    event.kind === "call" &&
-    !isWhatsAppCall &&
-    (event.contactMethod === "ZOOM" ||
-      Boolean(event.zoomJoinUrl) ||
-      !event.contactMethod);
+  if (event.meetingStatus === "CANCELED" || event.meetingStatus === "COMPLETED") return [];
 
+  const actions: CalendarQuickAction[] = [];
   if (event.zoomJoinUrl) {
-    actions.push({
-      id: "join-zoom",
-      label: "Unirse a Zoom",
-      variant: "info",
-      href: event.zoomJoinUrl,
-      external: true,
-    });
+    actions.push({ id: "copy-zoom", label: "Copiar link", zoom: "copy", variant: "secondary" });
+  }
+  if (event.kind === "call" && (event.zoomBookingId || event.contactMethod === "ZOOM" || event.zoomJoinUrl)) {
+    if (!event.zoomBookingId) {
+      actions.push({ id: "legacy-zoom", label: "Gestionar en ficha", variant: "info", href: clientHref("reschedule") });
+    } else if (event.canManageZoom && !isTrackingOnly) {
+      actions.push(
+        { id: "edit-zoom", label: "Editar reunión Zoom", zoom: "edit", variant: "info" },
+        { id: "cancel-zoom", label: "Cancelar Zoom", zoom: "cancel", variant: "danger" },
+      );
+    }
+    return actions;
   }
 
   if (event.kind === "confirmation") {
@@ -105,32 +109,6 @@ function buildCalendarQuickActions(input: {
       label: "Editar recordatorio",
       variant: "warning",
       href: clientHref("reminder"),
-    });
-  } else if (isZoomCall) {
-    actions.push({
-      id: "edit-zoom",
-      label: "Editar reunión Zoom",
-      variant: "info",
-      href: clientHref("reschedule"),
-    });
-    if (
-      !isTrackingOnly &&
-      (executiveKind === "ZOOM" || isAdmin) &&
-      event.kind === "call"
-    ) {
-      actions.push({
-        id: "redirect",
-        label: "Asignar Premium",
-        variant: "success",
-        href: clientHref("redirect"),
-      });
-    }
-  } else if (isWhatsAppCall) {
-    actions.push({
-      id: "edit-call",
-      label: "Editar llamado",
-      variant: "info",
-      href: clientHref("reschedule"),
     });
   } else if (event.kind === "call") {
     actions.push({
@@ -180,7 +158,12 @@ const VIEW_OPTIONS: Array<{ value: CalendarView; label: string }> = [
   { value: "year", label: "Año" },
 ];
 
-const EMPTY_HINT = "No hay llamados reagendados en este periodo.";
+const EMPTY_HINT = "No hay eventos en este periodo.";
+
+// Cursor dates represent calendar cells. Only range boundaries and events are instants.
+function calendarCursor(instant: Date) {
+  return new Date(santiagoDateKey(instant) + "T12:00:00");
+}
 
 function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -260,20 +243,16 @@ function capitalizeMonth(date: Date): string {
 }
 
 function formatEventTime(iso: string): string {
-  return new Intl.DateTimeFormat("es-CL", {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
+  return meetingTime(new Date(iso));
 }
 
-function formatEventDateTime(iso: string): string {
+function formatEventDate(iso: string): string {
   const formatted = new Intl.DateTimeFormat("es-CL", {
+    timeZone: "America/Santiago",
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
   }).format(new Date(iso));
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
@@ -286,7 +265,7 @@ function dayKey(date: Date): string {
 }
 
 function eventDayKey(event: CalendarCallEvent): string {
-  return dayKey(new Date(event.startsAt));
+  return santiagoDateKey(event.startsAt) ?? "";
 }
 
 function eventsForDay(
@@ -303,7 +282,7 @@ function eventsForHour(
   hour: number,
 ): CalendarCallEvent[] {
   return eventsForDay(events, day).filter(
-    (event) => new Date(event.startsAt).getHours() === hour,
+    (event) => Number(formatEventTime(event.startsAt).slice(0, 2)) === hour,
   );
 }
 
@@ -411,57 +390,142 @@ function contactDotClass(
   return "bg-primary";
 }
 
-function EventChip({
-  event,
-  showTime = false,
-  dense = false,
-  onSelect,
-}: {
+const STATUS_LABELS = {
+  PENDING: "Pendiente de confirmación",
+  REMINDER_SENT: "Recordatorio enviado",
+  CONFIRMED: "Reserva confirmada",
+  CANCELED: "Cancelada",
+  COMPLETED: "Realizada",
+} satisfies Record<CalendarMeetingStatus, string>;
+
+const STATUS_ICON_STYLES = {
+  PENDING: "bg-white text-slate-500",
+  REMINDER_SENT: "bg-amber-100 text-amber-800",
+  CONFIRMED: "bg-[#16a34a] text-white",
+  CANCELED: "bg-white text-red-600",
+  COMPLETED: "bg-[#16a34a] text-white",
+} satisfies Record<CalendarMeetingStatus, string>;
+
+function MeetingStatusIcon({ status }: { status: CalendarMeetingStatus }) {
+  const label = STATUS_LABELS[status];
+  const icon = (
+    <span aria-hidden="true" className={joinClasses(
+      "inline-flex size-5 shrink-0 items-center justify-center rounded-md shadow-sm ring-1 ring-inset ring-current/15",
+      STATUS_ICON_STYLES[status],
+    )}>
+      {status === "PENDING" ? <IconClock className="size-3.5" /> :
+        status === "REMINDER_SENT" ? <IconMail className="size-3.5" /> : (
+        <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth={status === "CANCELED" ? 2.8 : 3.5} strokeLinecap="round" strokeLinejoin="round">
+          <path d={status === "CANCELED" ? "M6 6l12 12M6 18L18 6" : "M4 12l5 5L20 6"} />
+        </svg>
+      )}
+    </span>
+  );
+  return (
+    <span role="img" aria-label={label} title={label} className="inline-flex shrink-0 gap-0.5 align-middle">
+      {icon}
+      {status === "COMPLETED" && icon}
+    </span>
+  );
+}
+
+function EventChip({ event, dense = false, onSelect }: {
   event: CalendarCallEvent;
-  showTime?: boolean;
   dense?: boolean;
   onSelect: (event: CalendarCallEvent) => void;
 }) {
   const time = formatEventTime(event.startsAt);
-  const label = showTime ? `${time} ${event.title}` : event.title;
+  const executive = event.kind === "call" ? event.scheduledByName || "Autor sin registrar"
+    : event.assignedExecutiveName?.trim() || "Sin asignar";
+  const executiveLabel = event.kind === "call" ? "Agendado por" : "Ejecutivo";
+  const status = event.meetingStatus;
+  const label = [time, event.title, executiveLabel + ": " + executive, status && STATUS_LABELS[status],
+    event.clientConfirmedAt && "Confirmada por el cliente"].filter(Boolean).join(" · ");
+  const ChannelIcon = event.kind === "reminder" ? IconBell : event.kind === "confirmation" ? IconPhone :
+    event.contactMethod === "ZOOM" ? IconVideo : event.contactMethod === "WHATSAPP" ? IconWhatsApp : IconPhone;
   return (
-    <button
-      type="button"
-      title={`${event.title} · ${time}${event.zoomJoinUrl ? " · Zoom disponible" : ""}`}
-      aria-label={`Ver reunión: ${event.title}`}
+    <button type="button" title={label} aria-label={`Ver ${event.kind === "reminder" ? "recordatorio" : "reunión"}: ${label}`}
       onClick={() => onSelect(event)}
       className={joinClasses(
-        "block w-full truncate rounded-md text-left transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+        "block w-full min-w-0 space-y-1 rounded-lg text-left transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary",
         eventChipClass(event),
-        dense
-          ? "px-1 py-0.5 text-[10px] leading-tight"
-          : "px-1.5 py-1 text-[11px] leading-snug sm:text-xs",
+        dense ? "p-2 text-xs" : "px-3 py-2.5 text-sm",
       )}
     >
-      {label}
-      {event.zoomJoinUrl && !dense ? (
-        <span className="ml-1 font-semibold underline decoration-sky-400/70 underline-offset-2">
-          Unirse
-        </span>
-      ) : null}
+      <span className="flex items-center gap-1.5 font-semibold tabular-nums">
+        <ChannelIcon className="size-4 shrink-0" />
+        {time}
+        {status && <span className="ml-auto"><MeetingStatusIcon status={status} /></span>}
+      </span>
+      <span className="block wrap-anywhere font-bold leading-snug text-primary-dark">{event.clientName}</span>
+      {status === "REMINDER_SENT" && <span className="block text-[11px] font-semibold text-amber-900">{STATUS_LABELS[status]}</span>}
+      {event.clientConfirmedAt && <span className="block text-[11px] font-semibold text-emerald-800">Cliente confirmó</span>}
+      {event.kind !== "call" && <span className="block wrap-anywhere text-xs">
+        {event.kind === "confirmation" ? "Confirmar Zoom" : event.reminderNote || "Recordatorio"}
+      </span>}
+      <span className="flex items-start gap-1 text-[11px] leading-4 text-slate-700">
+        <IconUser className="mt-px size-3.5 shrink-0" />
+        <span className="wrap-anywhere"><span className="sr-only">{executiveLabel}: </span>{executive}</span>
+      </span>
     </button>
   );
 }
 
-function MeetingDetailField({
-  label,
-  children,
-}: {
+function MeetingDetailField({ label, children, wide }: {
   label: string;
   children: ReactNode;
+  wide?: boolean;
 }) {
   return (
-    <div className="space-y-1">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-        {label}
-      </p>
-      <div className="text-sm text-foreground">{children}</div>
+    <div className={joinClasses("min-w-0 space-y-0.5 wrap-anywhere", wide && "col-span-full")}>
+      <dt className="text-sm font-bold text-primary-dark">{label}</dt>
+      <dd className="text-sm text-slate-700">{children}</dd>
     </div>
+  );
+}
+
+function CancelZoomDialog({ event, onBack, onCanceled }: {
+  event: CalendarCallEvent;
+  onBack: () => void;
+  onCanceled: (status?: ZoomEmailStatus) => void;
+}) {
+  const cache = useQueryClient();
+  const [notify, setNotify] = useState(false);
+  const cancel = useMutation({
+    retry: false,
+    mutationFn: () => {
+      if (!event.zoomBookingId || !event.canManageZoom) throw new Error("La reserva no está disponible.");
+      return manageZoomMeeting(event.clientId, {
+        action: "cancel", meetingId: event.zoomBookingId, expectedStart: event.startsAt,
+        notifyClient: notify, expectedEmail: notify ? event.clientEmail?.trim() : undefined,
+      });
+    },
+    onSuccess: ({ client, emailStatus }) => {
+      syncClientMutationCache(cache, client);
+      onCanceled(emailStatus);
+    },
+  });
+  return (
+    <AdminFormModal open size="md" title="¿Cancelar la reunión de Zoom?"
+      onClose={() => { if (!cancel.isPending) onBack(); }}>
+      <div className="space-y-4 text-sm">
+        <div className="space-y-1 rounded-lg bg-slate-50 p-4 text-primary-dark">
+          <p className="font-bold wrap-anywhere">{event.clientName}</p>
+          <p>{formatEventDate(event.startsAt)} · {formatEventTime(event.startsAt)} h</p>
+          {event.zoomTeam && <p>{CALENDLY_TEAM_LABELS[event.zoomTeam]}</p>}
+        </div>
+        <p>El enlace dejará de funcionar y la reunión quedará marcada como cancelada en el calendario.</p>
+        <ZoomNotificationChoice email={event.clientEmail} notify={notify} onChange={setNotify} disabled={cancel.isPending} />
+        {cancel.isError && <p role="alert" className="text-danger">{cancel.error.message}</p>}
+        <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+          <Button variant="ghost" disabled={cancel.isPending} onClick={onBack}>Mantener reunión</Button>
+          <Button variant="danger" disabled={cancel.isPending || cancel.isSuccess} onClick={() => cancel.mutate()}>
+            {cancel.isPending ? "Cancelando…" : "Confirmar cancelación"}
+          </Button>
+        </div>
+      </div>
+    </AdminFormModal>
   );
 }
 
@@ -470,15 +534,34 @@ function MeetingDetailModal({
   onClose,
   onOpenHref,
   onOpenExecutive,
+  onEditZoom,
+  onCanceled,
   quickActions,
 }: {
-  event: CalendarCallEvent | null;
+  event: CalendarCallEvent;
   onClose: () => void;
   onOpenHref: (href: string) => void;
   onOpenExecutive: (executiveId: string) => void;
+  onEditZoom: () => void;
+  onCanceled: (status?: ZoomEmailStatus) => void;
   quickActions: CalendarQuickAction[];
 }) {
-  if (!event) return null;
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
+
+  async function copyLink() {
+    if (!event.zoomJoinUrl) return;
+    try {
+      await navigator.clipboard.writeText(event.zoomJoinUrl);
+      setCopyState("copied");
+    } catch {
+      setCopyState("manual");
+    }
+  }
+
+  if (confirmCancel) {
+    return <CancelZoomDialog event={event} onBack={() => setConfirmCancel(false)} onCanceled={onCanceled} />;
+  }
 
   const channelLabel =
     event.kind === "reminder"
@@ -486,10 +569,8 @@ function MeetingDetailModal({
       : event.contactMethod
         ? CLIENT_CONTACT_METHOD_LABELS[event.contactMethod]
         : "Llamado";
-  const calendlyLabel =
-    event.calendlyTeam && event.calendlyTeam in CALENDLY_TEAM_LABELS
-      ? CALENDLY_TEAM_LABELS[event.calendlyTeam]
-      : null;
+  const team = event.zoomTeam ?? event.calendlyTeam;
+  const teamLabel = team && team in CALENDLY_TEAM_LABELS ? CALENDLY_TEAM_LABELS[team] : null;
   const executiveRoleLabel = event.assignedExecutiveName
     ? getStaffRoleLabel({
         realm: "executive",
@@ -502,37 +583,43 @@ function MeetingDetailModal({
       open
       size="md"
       title={event.clientName}
-      description={`${channelLabel} · ${formatEventDateTime(event.startsAt)}`}
+      description={event.kind === "confirmation" ? "Confirmación de reunión" : channelLabel}
       onClose={onClose}
     >
-      <div className="space-y-5">
+      <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          {event.kind === "reminder" ? (
-            <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-950">
-              Recordatorio
+          {event.meetingStatus && (
+            <span role="status" className={joinClasses(
+              "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold",
+              event.meetingStatus === "REMINDER_SENT" ? "bg-amber-50 text-amber-900" :
+                event.clientConfirmedAt ? "bg-emerald-50 text-emerald-800" : "bg-slate-100",
+            )}>
+              <MeetingStatusIcon status={event.meetingStatus} />
+              {event.clientConfirmedAt
+                ? `Confirmada por el cliente · ${formatEventTime(event.clientConfirmedAt)} h`
+                : STATUS_LABELS[event.meetingStatus]}
             </span>
-          ) : (
-            <ClientContactMethodBadge method={event.contactMethod} />
           )}
           <ClientPipelineStatusBadge status={event.pipelineStatus ?? undefined} />
         </div>
 
-        {event.kind === "reminder" && event.reminderNote?.trim() ? (
-          <MeetingDetailField label="Gestión">
-            <p className="font-medium text-foreground">
-              {event.reminderNote.trim()}
-            </p>
-          </MeetingDetailField>
-        ) : null}
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <MeetingDetailField label="Fecha y hora">
-            {formatEventDateTime(event.startsAt)}
-          </MeetingDetailField>
-          <MeetingDetailField label="Canal">
-            {channelLabel}
-          </MeetingDetailField>
-          <MeetingDetailField label="Ejecutivo a cargo">
+        <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-x-4 gap-y-3">
+          <MeetingDetailField label="Fecha">{formatEventDate(event.startsAt)}</MeetingDetailField>
+          <MeetingDetailField label="Hora">{formatEventTime(event.startsAt)} h</MeetingDetailField>
+          {event.kind === "reminder" && event.reminderNote?.trim() && (
+            <MeetingDetailField label="Gestión" wide>{event.reminderNote.trim()}</MeetingDetailField>
+          )}
+          {event.kind === "call" && (
+            <MeetingDetailField label="Agendado por" wide={!teamLabel}>
+              {event.scheduledByName || "Autor sin registrar"}
+            </MeetingDetailField>
+          )}
+          {teamLabel && event.kind !== "reminder" && (
+            <MeetingDetailField label={event.zoomTeam ? "Equipo Zoom" : "Equipo Calendly"}>
+              {teamLabel}
+            </MeetingDetailField>
+          )}
+          {(event.kind !== "call" || event.assignedExecutiveName) && <MeetingDetailField label="Ejecutivo a cargo" wide>
             {event.assignedExecutiveName && event.assignedExecutiveId ? (
               <button
                 type="button"
@@ -546,103 +633,82 @@ function MeetingDetailModal({
             ) : (
               <span className="text-muted">Sin ejecutivo asignado</span>
             )}
-          </MeetingDetailField>
-          <MeetingDetailField label="Rol">
-            {executiveRoleLabel ?? (
-              <span className="text-muted">Sin rol</span>
-            )}
-          </MeetingDetailField>
-          <MeetingDetailField label="RUT">
-            <ClientRutCell rut={event.clientRut} />
-          </MeetingDetailField>
-          <MeetingDetailField label="Teléfono">
-            {event.clientPhone ? (
-              <a
-                href={`tel:${event.clientPhone}`}
-                className="font-medium text-primary-dark underline-offset-2 hover:underline"
-              >
-                {event.clientPhone}
-              </a>
-            ) : (
-              <span className="text-muted">Sin teléfono</span>
-            )}
-          </MeetingDetailField>
-          <MeetingDetailField label="Correo">
-            {event.clientEmail ? (
-              <a
-                href={`mailto:${event.clientEmail}`}
-                className="break-all font-medium text-primary-dark underline-offset-2 hover:underline"
-              >
-                {event.clientEmail}
-              </a>
-            ) : (
-              <span className="text-muted">Sin correo</span>
-            )}
-          </MeetingDetailField>
-          {calendlyLabel ? (
-            <MeetingDetailField label="Equipo Calendly">
-              {calendlyLabel}
+            {executiveRoleLabel && <span className="block text-xs text-muted">{executiveRoleLabel}</span>}
+          </MeetingDetailField>}
+        </dl>
+
+        <section className="space-y-3 border-t border-border pt-4">
+          <h4 className="text-base font-bold text-primary-dark">Datos del cliente</h4>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+            <MeetingDetailField label="RUT">
+              <ClientRutCell rut={event.clientRut} />
             </MeetingDetailField>
-          ) : null}
-        </div>
+            <MeetingDetailField label="Teléfono">
+              {event.clientPhone ? (
+                <a
+                  href={`tel:${event.clientPhone}`}
+                  className="font-medium text-primary-dark underline-offset-2 hover:underline"
+                >
+                  {event.clientPhone}
+                </a>
+              ) : (
+                <span className="text-muted">Sin teléfono</span>
+              )}
+            </MeetingDetailField>
+            <MeetingDetailField label="Correo" wide>
+              {event.clientEmail ? (
+                <a
+                  href={`mailto:${event.clientEmail}`}
+                  className="break-all font-medium text-primary-dark underline-offset-2 hover:underline"
+                >
+                  {event.clientEmail}
+                </a>
+              ) : (
+                <span className="text-muted">Sin correo</span>
+              )}
+            </MeetingDetailField>
+          </dl>
+        </section>
 
-        {event.zoomJoinUrl ? (
-          <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-sky-800">
-              Reunión Zoom
-            </p>
-            <a
-              href={event.zoomJoinUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-1 inline-flex text-sm font-semibold text-sky-900 underline decoration-sky-400/70 underline-offset-2"
-            >
-              Unirse a la videollamada
-            </a>
-          </div>
-        ) : null}
+        {event.zoomJoinUrl && (
+          <a href={event.zoomJoinUrl} target="_blank" rel="noopener noreferrer"
+            className="flex items-center gap-2 rounded-lg bg-sky-50 px-3 py-2.5 text-sm font-semibold text-sky-900 hover:bg-sky-100">
+            <IconVideo className="size-5" />
+            <span className="underline underline-offset-2">Unirse a la videollamada</span>
+          </a>
+        )}
 
-        <div className="space-y-2 border-t border-border pt-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-            Gestión rápida
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {quickActions.map((action) => {
-              if (action.external && action.href) {
-                return (
-                  <Button
-                    key={action.id}
-                    type="button"
-                    size="sm"
-                    variant={action.variant ?? "secondary"}
-                    onClick={() =>
-                      window.open(action.href, "_blank", "noopener,noreferrer")
-                    }
-                  >
-                    {action.label}
-                  </Button>
-                );
-              }
-              return (
+        {quickActions.length > 0 && (
+          <div className="space-y-3 border-t border-border pt-4">
+            <h4 className="text-base font-bold text-primary-dark">Gestión rápida</h4>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              {quickActions.map((action) => (
                 <Button
                   key={action.id}
-                  type="button"
+                  className="sm:grow"
                   size="sm"
-                  variant={action.variant ?? "secondary"}
+                  variant={action.variant}
                   onClick={() => {
-                    if (action.href) {
-                      onOpenHref(action.href);
-                      return;
-                    }
-                    action.onNavigate?.();
+                    if ("href" in action) onOpenHref(action.href);
+                    else if (action.zoom === "copy") void copyLink();
+                    else if (action.zoom === "edit") onEditZoom();
+                    else setConfirmCancel(true);
                   }}
                 >
                   {action.label}
                 </Button>
-              );
-            })}
+              ))}
+            </div>
+            {copyState === "copied" && <p role="status" className="text-sm font-semibold text-emerald-700">Link copiado</p>}
+            {copyState === "manual" && (
+              <label className="block text-sm">
+                El navegador bloqueó la copia. Copia el enlace manualmente.
+                <input readOnly value={event.zoomJoinUrl ?? ""} onFocus={(e) => e.target.select()}
+                  className="mt-1 w-full rounded-lg border border-border p-2" />
+              </label>
+            )}
           </div>
-        </div>
+        )}
       </div>
     </AdminFormModal>
   );
@@ -653,10 +719,12 @@ function MonthView({
   today,
   events,
   onSelectEvent,
+  onOpenDay,
 }: {
   cursor: Date;
   today: Date;
   events: CalendarCallEvent[];
+  onOpenDay: (day: Date) => void;
   onSelectEvent: (event: CalendarCallEvent) => void;
 }) {
   const cells = useMemo(() => buildMonthCells(cursor), [cursor]);
@@ -681,12 +749,14 @@ function MonthView({
             <div
               key={cell.date.toISOString()}
               className={joinClasses(
-                "min-h-[4.25rem] bg-white p-1.5 sm:min-h-[5.5rem] sm:p-2",
+                "min-h-12 bg-white p-0.5 lg:min-h-[5.5rem] lg:p-2",
                 !cell.inCurrentMonth && "bg-bg-layout/70 text-muted/70",
                 isToday && "ring-2 ring-inset ring-primary/35",
               )}
             >
-              <div className="mb-1 flex items-center justify-between gap-1">
+              <button type="button" onClick={() => onOpenDay(cell.date)}
+                aria-label={`Ver día ${cell.date.toLocaleDateString("es-CL")}, ${dayEvents.length} eventos`}
+                className="flex w-full flex-col items-center gap-0.5 rounded-lg py-1 hover:bg-sky-50 lg:mb-1 lg:w-fit lg:py-0">
                 <span
                   className={joinClasses(
                     "inline-flex size-7 items-center justify-center rounded-full text-xs font-semibold sm:size-8 sm:text-sm",
@@ -702,26 +772,25 @@ function MonthView({
                 {dayEvents.length > 0 ? (
                   <span
                     className={joinClasses(
-                      "size-1.5 rounded-full sm:hidden",
+                      "size-1.5 rounded-full lg:hidden",
                       contactDotClass(dayEvents),
                     )}
                   />
                 ) : null}
-              </div>
-              <div className="hidden space-y-1 sm:block">
+              </button>
+              <div className="hidden space-y-1.5 lg:block">
                 {visible.map((event) => (
                   <EventChip
                     key={event.id}
                     event={event}
-                    showTime
                     dense
                     onSelect={onSelectEvent}
                   />
                 ))}
                 {overflow > 0 ? (
-                  <p className="px-0.5 text-[10px] font-medium text-muted">
+                  <button type="button" onClick={() => onOpenDay(cell.date)} className="px-1 text-xs font-semibold text-primary hover:underline">
                     +{overflow} más
-                  </p>
+                  </button>
                 ) : null}
               </div>
             </div>
@@ -745,11 +814,27 @@ function WeekView({
   onSelectEvent: (event: CalendarCallEvent) => void;
 }) {
   const days = useMemo(() => buildWeekDays(cursor), [cursor]);
+  const hours = [...new Set([...HOUR_SLOTS, ...events.map((event) => Number(formatEventTime(event.startsAt).slice(0, 2)))])].sort((a, b) => a - b);
 
   return (
     <div className="space-y-3">
-      <div className="overflow-x-auto rounded-xl border border-border">
-        <div className="min-w-[44rem]">
+      <div className="space-y-4 md:hidden">
+        {days.map((day) => {
+          const slots = eventsForDay(events, day);
+          if (!slots.length) return null;
+          return (
+            <section key={dayKey(day)} className="space-y-2">
+              <h4 className="text-sm font-semibold text-primary-dark first-letter:uppercase">
+                {day.toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long" })}
+                {isSameDay(day, today) && " · Hoy"}
+              </h4>
+              {slots.map((event) => <EventChip key={event.id} event={event} onSelect={onSelectEvent} />)}
+            </section>
+          );
+        })}
+      </div>
+      <div className="hidden overflow-x-auto rounded-xl border border-border md:block">
+        <div className="min-w-[52rem]">
           <div className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] border-b border-border bg-surface-hover">
             <div className="border-r border-border" />
             {days.map((day) => {
@@ -776,7 +861,7 @@ function WeekView({
                   </p>
                   {count > 0 ? (
                     <p className="mt-0.5 text-[10px] font-medium text-primary-dark">
-                      {count} llamado{count === 1 ? "" : "s"}
+                      {count} evento{count === 1 ? "" : "s"}
                     </p>
                   ) : null}
                 </div>
@@ -784,7 +869,7 @@ function WeekView({
             })}
           </div>
 
-          {HOUR_SLOTS.map((hour) => (
+          {hours.map((hour) => (
             <div
               key={hour}
               className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] border-b border-border last:border-b-0"
@@ -833,7 +918,7 @@ function DayView({
   const isToday = isSameDay(cursor, today);
   const dayEvents = eventsForDay(events, cursor);
   const outsideHours = dayEvents.filter((event) => {
-    const hour = new Date(event.startsAt).getHours();
+    const hour = Number(formatEventTime(event.startsAt).slice(0, 2));
     return hour < 8 || hour > 20;
   });
 
@@ -851,8 +936,8 @@ function DayView({
           </p>
           <p className="mt-1 text-xs text-muted">
             {dayEvents.length === 0
-              ? "Sin llamados programados"
-              : `${dayEvents.length} llamado${dayEvents.length === 1 ? "" : "s"} en el día`}
+              ? "Sin eventos"
+              : `${dayEvents.length} evento${dayEvents.length === 1 ? "" : "s"} en el día`}
           </p>
         </div>
         {outsideHours.length > 0 ? (
@@ -861,7 +946,6 @@ function DayView({
               <EventChip
                 key={event.id}
                 event={event}
-                showTime
                 onSelect={onSelectEvent}
               />
             ))}
@@ -886,7 +970,6 @@ function DayView({
                       <EventChip
                         key={event.id}
                         event={event}
-                        showTime
                         onSelect={onSelectEvent}
                       />
                     ))}
@@ -983,15 +1066,37 @@ function YearView({
   );
 }
 
-export function ExecutiveCalendarPanel() {
+export function ExecutiveCalendarPanel({ onNotify }: {
+  onNotify: (message: string, tone?: ExecutiveToastTone) => void;
+}) {
+  const [editingZoom, setEditingZoom] = useState(false);
   const router = useRouter();
   const { isAdmin, executiveKind, user } = useStaffSession();
-  const [view, setView] = useState<CalendarView>("month");
-  const [cursor, setCursor] = useState(() => startOfDay(new Date()));
-  const [selectedEvent, setSelectedEvent] = useState<CalendarCallEvent | null>(
+  const [view, setView] = useState<CalendarView>("week");
+  const [cursor, setCursor] = useState(() => calendarCursor(new Date()));
+  const [selection, setSelectedEvent] = useState<CalendarCallEvent | null>(
     null,
   );
-  const today = useMemo(() => startOfDay(new Date()), []);
+  const today = useMemo(() => calendarCursor(new Date()), []);
+
+  const range = useMemo(() => getVisibleRange(view, cursor), [view, cursor]);
+  const rangeKey = useMemo(
+    () => ({
+      includeHistory: true,
+      from: meetingDayStart(dayKey(range.from)).toISOString(),
+      to: meetingDayStart(dayKey(range.to)).toISOString(),
+    }),
+    [range],
+  );
+
+  const eventsQuery = useExecutiveCalendarQuery(rangeKey);
+  const events = eventsQuery.data ?? [];
+  // The same client can have a new reservation. Follow the original booking
+  // across calendar refreshes, keeping the editor's expected start unchanged.
+  const selectedEvent = selection?.zoomBookingId && !editingZoom
+    ? events.find(event => event.zoomBookingId === selection.zoomBookingId ||
+        event.id === `zoom:${selection.zoomBookingId}`) ?? null
+    : selection;
 
   const selectedQuickActions = useMemo(() => {
     if (!selectedEvent) return [];
@@ -1019,17 +1124,6 @@ export function ExecutiveCalendarPanel() {
     [view, cursor],
   );
 
-  const range = useMemo(() => getVisibleRange(view, cursor), [view, cursor]);
-  const rangeKey = useMemo(
-    () => ({
-      from: range.from.toISOString(),
-      to: range.to.toISOString(),
-    }),
-    [range],
-  );
-
-  const eventsQuery = useExecutiveCalendarQuery(rangeKey);
-  const events = eventsQuery.data ?? [];
   const loading = eventsQuery.isLoading && !eventsQuery.data;
   const isFetching = eventsQuery.isFetching;
   const loadError =
@@ -1053,7 +1147,7 @@ export function ExecutiveCalendarPanel() {
     <AdminPanel>
       <AdminPanelHeader
         title="Calendario"
-        description="Reuniones y llamados agendados. WhatsApp en verde, Zoom en azul. Haz clic en un evento para ver el detalle."
+        description="Reuniones y llamados en hora de Chile. WhatsApp en verde, Zoom en azul. Haz clic en un evento para ver el detalle."
         actions={
           <AdminRefreshButton
             loading={isFetching && !loading}
@@ -1077,7 +1171,6 @@ export function ExecutiveCalendarPanel() {
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  aria-pressed={isActive}
                   onClick={() => setView(option.value)}
                   className={joinClasses(
                     "shrink-0 rounded-lg px-3 py-2 text-sm font-semibold transition",
@@ -1108,7 +1201,7 @@ export function ExecutiveCalendarPanel() {
               size="sm"
               variant="secondary"
               aria-label="Ir a hoy"
-              onClick={() => setCursor(startOfDay(new Date()))}
+              onClick={() => setCursor(calendarCursor(new Date()))}
             >
               Hoy
             </Button>
@@ -1141,8 +1234,13 @@ export function ExecutiveCalendarPanel() {
               <span className="size-2.5 rounded-sm bg-amber-400" />
               Recordatorio
             </span>
+            {(["REMINDER_SENT", "CONFIRMED", "CANCELED", "COMPLETED"] as const).map((status) => (
+              <span key={status} className="inline-flex items-center gap-1">
+                <MeetingStatusIcon status={status} />{STATUS_LABELS[status]}
+              </span>
+            ))}
             {isFetching && !loading ? <span>Actualizando…</span> : null}
-            {loading ? <span>Cargando llamados…</span> : null}
+            {loading ? <span>Cargando eventos…</span> : null}
           </div>
         </div>
 
@@ -1154,6 +1252,7 @@ export function ExecutiveCalendarPanel() {
 
         {view === "month" ? (
           <MonthView
+            onOpenDay={(day) => { setCursor(day); setView("day"); }}
             cursor={cursor}
             today={today}
             events={events}
@@ -1181,13 +1280,32 @@ export function ExecutiveCalendarPanel() {
         ) : null}
       </div>
 
-      <MeetingDetailModal
+      {editingZoom && selectedEvent ? (
+        <CalendarZoomEditor key={selectedEvent.zoomBookingId} event={selectedEvent}
+          onBack={() => setEditingZoom(false)}
+          onSaved={(date, message, warning) => {
+            setEditingZoom(false);
+            setSelectedEvent(null);
+            setCursor(calendarCursor(date));
+            onNotify(message, warning ? "warning" : "success");
+          }}
+        />
+      ) : selectedEvent && <MeetingDetailModal
+        key={JSON.stringify([selectedEvent.id, selectedEvent.startsAt, selectedEvent.clientEmail])}
         event={selectedEvent}
+        onEditZoom={() => {
+          setSelectedEvent(selectedEvent);
+          setEditingZoom(true);
+        }}
+        onCanceled={(status) => {
+          setSelectedEvent(null);
+          onNotify(zoomNoticeMessage("Reunión de Zoom cancelada.", status), status === "failed" ? "warning" : "success");
+        }}
         onClose={() => setSelectedEvent(null)}
         onOpenHref={openHref}
         onOpenExecutive={openExecutiveFicha}
         quickActions={selectedQuickActions}
-      />
+      />}
     </AdminPanel>
   );
 }

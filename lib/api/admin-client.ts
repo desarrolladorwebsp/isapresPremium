@@ -28,6 +28,8 @@ import type {
   SendpulseTokenReveal,
 } from "@/types/sendpulse";
 import type { CalendarCallEvent } from "@/types/calendar";
+import type { ZoomMeetingOptions, ZoomMeetingRecord } from "@/types/zoom-meeting";
+import type { CalendlyTeamId } from "@/lib/calendly/labels";
 
 async function parseJsonResponse<T>(response: Response): Promise<T> {
   let data: (T & { error?: string }) | null = null;
@@ -105,6 +107,7 @@ export async function fetchSentQuotations(): Promise<SentQuotationKpiRow[]> {
 }
 
 export async function fetchCalendarCallEvents(input: {
+  includeHistory?: boolean;
   from: string;
   to: string;
 }): Promise<CalendarCallEvent[]> {
@@ -112,6 +115,7 @@ export async function fetchCalendarCallEvents(input: {
     from: input.from,
     to: input.to,
   });
+  if (input.includeHistory) params.set("history", "1");
   const response = await fetch(
     `/api/executive/calendar/events?${params.toString()}`,
   );
@@ -146,6 +150,35 @@ export async function fetchCalendlySchedulingLink(input: {
     `/api/executive/calendly/scheduling-link?${params.toString()}`,
   );
   return parseJsonResponse<CalendlySchedulingLinkResult>(response);
+}
+
+export async function fetchZoomMeetingOptions(clientId: string) {
+  const response = await fetch(`/api/executive/clients/${encodeURIComponent(clientId)}/zoom-meeting`, { cache: "no-store" });
+  return parseJsonResponse<ZoomMeetingOptions>(response);
+}
+
+export async function fetchZoomAvailability(clientId: string, availabilityAt: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ availabilityAt });
+  const response = await fetch(`/api/executive/clients/${encodeURIComponent(clientId)}/zoom-meeting?${params}`, {
+    cache: "no-store", signal,
+  });
+  return parseJsonResponse<{ busyTeams: CalendlyTeamId[] }>(response);
+}
+
+type ZoomMeetingAction =
+  | { action: "schedule"; team: CalendlyTeamId; startsAt: string; note?: string }
+  | { action: "reschedule"; meetingId: string; startsAt: string; note?: string; expectedStart: string; notifyClient?: boolean; expectedEmail?: string }
+  | { action: "refresh"; meetingId: string }
+  | { action: "cancel"; meetingId: string; expectedStart: string; notifyClient?: boolean; expectedEmail?: string };
+
+export async function manageZoomMeeting(clientId: string, input: ZoomMeetingAction) {
+  const method = input.action === "schedule" ? "POST" : input.action === "cancel" ? "DELETE" : "PATCH";
+  const response = await fetch(`/api/executive/clients/${encodeURIComponent(clientId)}/zoom-meeting`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return parseJsonResponse<{ meeting: ZoomMeetingRecord | null; client: UserRecord; emailStatus?: import("@/types/zoom-meeting").ZoomEmailStatus }>(response);
 }
 
 export async function sendExecutiveSelectedPlansEmail(input: {
@@ -490,7 +523,7 @@ export async function updateClientPipeline(
 
 export async function markClientConfirmationCall(
   clientId: string,
-  input?: { outcome?: string | null },
+  input?: { outcome?: string | null; expectedStart?: string | null },
 ): Promise<UserRecord> {
   const response = await fetch(
     `/api/executive/clients/${encodeURIComponent(clientId)}/confirm-call`,
@@ -506,7 +539,7 @@ export async function markClientConfirmationCall(
 export async function redirectClientToPremium(
   clientId: string,
   input: import("@/types/client-pipeline").RedirectClientToPremiumInput,
-): Promise<UserRecord> {
+): Promise<UserRecord & { emailStatus?: import("@/types/zoom-meeting").ZoomEmailStatus }> {
   const response = await fetch(
     `/api/executive/clients/${encodeURIComponent(clientId)}/redirect-premium`,
     {

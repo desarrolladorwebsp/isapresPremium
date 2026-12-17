@@ -12,8 +12,8 @@ export const executiveKeys = {
   /** Prefijo para invalidar todos los rangos de calendario. */
   calendarRoot: () => [...executiveKeys.all, "calendar"] as const,
 
-  calendar: (range: { from: string; to: string }) =>
-    [...executiveKeys.calendarRoot(), range.from, range.to] as const,
+  calendar: (range: { from: string; to: string; includeHistory?: boolean }) =>
+    [...executiveKeys.calendarRoot(), range.from, range.to, Boolean(range.includeHistory)] as const,
 
   clinics: () => [...executiveKeys.all, "clinics"] as const,
 

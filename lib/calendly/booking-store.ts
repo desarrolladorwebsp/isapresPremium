@@ -12,6 +12,7 @@ import {
   type CalendlyWebhookPayload,
 } from "@/lib/calendly/payload";
 import { extractUuidFromUri } from "@/lib/calendly/webhook";
+import { isDirectZoomEnabled } from "@/lib/zoom/config";
 
 const DEFAULT_TZ = "America/Santiago";
 
@@ -155,8 +156,11 @@ export async function syncInviteeCreated(input: {
       fields.zoomJoinUrl ? " Link Zoom guardado." : ""
     }`;
 
-    await prisma.user.update({
-      where: { id: client.id },
+    await prisma.user.updateMany({
+      where: {
+        id: client.id,
+        ...(isDirectZoomEnabled() ? { zoomMeetings: { none: { status: { in: ["CREATING", "SCHEDULED"] } } } } : {}),
+      },
       data: {
         nextCallAt: fields.startAt,
         preferredContactMethod: "ZOOM",
@@ -240,8 +244,11 @@ export async function syncInviteeCanceled(input: {
       const teamLabel = CALENDLY_TEAM_LABELS[input.teamId];
       const note = `[${stampNow()}] Reunión Calendly cancelada (${teamLabel}).`;
 
-      await prisma.user.update({
-        where: { id: user.id },
+      await prisma.user.updateMany({
+        where: {
+          id: user.id,
+          ...(isDirectZoomEnabled() ? { zoomMeetings: { none: { status: { in: ["CREATING", "SCHEDULED"] } } } } : {}),
+        },
         data: {
           ...(sameSlot ? { nextCallAt: null } : {}),
           ...(sameJoin || sameSlot ? { zoomJoinUrl: null } : {}),

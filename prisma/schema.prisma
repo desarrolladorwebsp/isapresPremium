@@ -141,6 +141,14 @@ enum CalendlyBookingStatus {
   NO_SHOW
 }
 
+enum ZoomMeetingStatus {
+  CREATING
+  SCHEDULED
+  CANCELED
+  COMPLETED
+  FAILED
+}
+
 model Isapre {
   id                 String             @id
   name               String
@@ -374,6 +382,7 @@ model User {
   documents              ClientDocument[]
   reviews                PlanReview[]
   calendlyBookings       CalendlyBooking[]
+  zoomMeetings           ZoomMeeting[]
   assignedExecutive      StaffAccount?        @relation("AssignedClients", fields: [assignedExecutiveId], references: [id], onDelete: SetNull)
   registeredBy           StaffAccount?        @relation("RegisteredClients", fields: [registeredById], references: [id], onDelete: SetNull)
   trackingExecutive      StaffAccount?        @relation("TrackingClients", fields: [trackingExecutiveId], references: [id], onDelete: SetNull)
@@ -452,6 +461,34 @@ model CalendlyBooking {
   @@index([calendlyTeam])
   @@index([status])
   @@map("calendly_bookings")
+}
+
+model ZoomMeeting {
+  id               String            @id @default(cuid())
+  clientId         String            @map("client_id")
+  client           User              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  team             CalendlyTeam
+  accountId        String            @map("account_id")
+  hostUser         String            @map("host_user")
+  scheduledById    String?           @map("scheduled_by_id")
+  scheduledByName  String?           @map("scheduled_by_name")
+  meetingId        String?           @map("meeting_id")
+  joinUrl          String?           @map("join_url")
+  startsAt         DateTime          @map("starts_at")
+  endsAt           DateTime          @map("ends_at")
+  status           ZoomMeetingStatus @default(CREATING)
+  redirectTargetId String?           @map("redirect_target_id")
+  reminderVersion  Int               @default(0) @map("reminder_version")
+  reminderSentAt   DateTime?         @map("reminder_sent_at")
+  clientConfirmedAt DateTime?        @map("client_confirmed_at")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  @@unique([accountId, meetingId])
+  @@index([clientId, status])
+  @@index([team, startsAt, endsAt])
+  @@index([status, startsAt])
+  @@map("zoom_meetings")
 }
 
 /// Cuentas del panel (administradores y ejecutivos) con credenciales compartidas.

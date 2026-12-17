@@ -1,7 +1,7 @@
 "use client";
 
 import { AUTOMATIC_CLIENT_ASSIGNMENT_ENABLED } from "@/lib/client-pipeline/assignment-policy";
-import { ArrowUp, ArrowDown, Columns3 } from "lucide-react";
+import { ArrowUp, ArrowDown, ChevronDown, Columns3, Plus, Search } from "lucide-react";
 import { ClientFilterMultiselect } from "./client-filter-multiselect";
 import { filterClientList, compareClientListValues } from "@/lib/client-pipeline/client-list-filter";
 
@@ -20,7 +20,6 @@ import {
   IconLayoutTable,
   IconMail,
   IconPhone,
-  IconUserPlus,
   IconUsers,
   IconWhatsApp,
 } from "@/components/executive/executive-icons";
@@ -121,11 +120,6 @@ function formatDateParts(value: string): { date: string; time: string } {
       timeStyle: "short",
     }).format(date),
   };
-}
-
-function formatDate(value: string): string {
-  const { date, time } = formatDateParts(value);
-  return `${date}, ${time}`;
 }
 
 function RegistroDateTime({ value }: { value: string }) {
@@ -327,7 +321,7 @@ export function ExecutiveClientsPanel({
     searchParams.get(STAFF_EXECUTIVE_ID_QUERY)?.trim() || null;
 
   const clients = clientsQuery.data;
-  const executives = executivesQuery.data ?? [];
+  const executives = useMemo(() => executivesQuery.data ?? [], [executivesQuery.data]);
   const loading =
     (clientsQuery.isLoading && !clients) ||
     (canReassignClients && executivesQuery.isLoading && !executivesQuery.data);
@@ -399,7 +393,7 @@ export function ExecutiveClientsPanel({
 
   const segmentedClients = useMemo(() => {
     const rows = clients ?? [];
-    if (isAdmin || !user?.id) return rows;
+    if (isAdmin || !user.id) return rows;
     if (segment === "derivados") {
       return rows.filter((client) =>
         isTrackingOnlyForExecutive(client, user.id),
@@ -416,21 +410,21 @@ export function ExecutiveClientsPanel({
         client.assignedExecutiveId === user.id &&
         !isReturnedClientForExecutive(client, user.id),
     );
-  }, [clients, isAdmin, segment, user?.id]);
+  }, [clients, isAdmin, segment, user.id]);
 
   const derivadosCount = useMemo(() => {
-    if (isAdmin || !user?.id) return 0;
+    if (isAdmin || !user.id) return 0;
     return (clients ?? []).filter((client) =>
       isTrackingOnlyForExecutive(client, user.id),
     ).length;
-  }, [clients, isAdmin, user?.id]);
+  }, [clients, isAdmin, user.id]);
 
   const devueltosCount = useMemo(() => {
-    if (isAdmin || !user?.id) return 0;
+    if (isAdmin || !user.id) return 0;
     return (clients ?? []).filter((client) =>
       isReturnedClientForExecutive(client, user.id),
     ).length;
-  }, [clients, isAdmin, user?.id]);
+  }, [clients, isAdmin, user.id]);
 
   const showExecutiveFilter = canBrowseAllClients;
 
@@ -966,20 +960,29 @@ export function ExecutiveClientsPanel({
     );
   }
 
+  const viewButtonClass = joinClasses(
+    touchTarget,
+    "rounded-md px-0 transition sm:h-9 sm:min-h-9 sm:min-w-9 sm:px-2 lg:min-h-9 lg:min-w-7 lg:px-1 xl:min-w-9",
+  );
+
   return (
     <AdminPanel>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 xl:grid-cols-[auto_minmax(0,1fr)_auto] xl:gap-3">
-        <h2 className="text-xl font-bold text-primary-dark">Clientes</h2>
-        <div className="col-span-full row-start-2 flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center lg:gap-1.5 xl:col-span-1 xl:col-start-2 xl:row-start-1">
-          <div className="flex min-w-0 items-center gap-2 lg:w-36 lg:shrink-0 2xl:w-40">
-            <Input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar clientes…"
-              title="Buscar por nombre, correo, teléfono o RUT"
-              aria-label="Buscar clientes"
-              className={joinClasses("min-w-0 flex-1 sm:h-9", ui.input)}
-            />
+      <div role="group" aria-label="Herramientas de clientes"
+        className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 max-[23rem]:grid-cols-1 lg:flex lg:rounded-xl lg:border lg:border-border lg:bg-white lg:p-2 lg:shadow-sm xl:p-3 min-[85rem]:gap-3">
+        <h2 className="text-xl font-bold text-primary-dark xl:text-2xl">Clientes</h2>
+        <div className="col-span-full flex min-w-0 flex-col gap-2 min-[23rem]:row-start-2 lg:flex-1 lg:flex-row lg:items-center lg:gap-1.5 min-[85rem]:gap-2">
+          <div className="flex min-w-0 items-center gap-2 lg:w-[clamp(8rem,12vw,15rem)] lg:shrink-0">
+            <div className="relative min-w-0 flex-1">
+              <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Buscar cliente"
+                title="Buscar por nombre, correo, teléfono o RUT"
+                aria-label="Buscar clientes"
+                className={joinClasses("pl-8 pr-1 sm:h-9 lg:text-xs xl:text-sm", ui.input)}
+              />
+            </div>
             <Button
               type="button"
               size="sm"
@@ -1018,9 +1021,9 @@ export function ExecutiveClientsPanel({
             role="group"
             aria-label="Filtros de clientes"
             className={joinClasses(
-              "min-w-0 grid-cols-1 items-center gap-2 sm:grid-cols-2 md:grid-cols-3",
+              "min-w-0 grid-cols-1 items-center gap-2 text-sm sm:grid-cols-2 md:grid-cols-3 lg:text-xs xl:text-[13px] min-[85rem]:text-sm",
               filtersPanelOpen ? "grid rounded-xl border border-border bg-white p-3" : "hidden",
-              "lg:flex lg:flex-1 lg:flex-wrap lg:gap-1.5 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0",
+              "lg:flex lg:flex-1 lg:gap-1 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 xl:gap-1.5 min-[85rem]:gap-2",
             )}
           >
             {!isAdmin ? (
@@ -1028,7 +1031,7 @@ export function ExecutiveClientsPanel({
                 aria-label="Cartera del ejecutivo"
                 value={segment}
                 onChange={(event) => updatePreferences({ segment: event.target.value as typeof segment })}
-                className={joinClasses("h-11 w-full min-w-0 rounded-lg px-3 text-sm sm:h-9 lg:w-32 lg:px-2 2xl:w-36", ui.input)}
+                className={joinClasses("h-11 w-full min-w-0 rounded-lg px-3 sm:h-9 lg:w-25 lg:px-1 min-[72rem]:w-28 min-[85rem]:w-32 min-[85rem]:px-2", ui.input)}
               >
                 <option value="cartera">Mi cartera</option>
                 <option value="derivados">
@@ -1039,9 +1042,28 @@ export function ExecutiveClientsPanel({
                 </option>
               </select>
             ) : null}
+            {isBoard && (
+              <div className="relative hidden shrink-0 lg:block">
+                <select
+                  aria-label="Filtro rápido del tablero"
+                  value={boardFilter}
+                  onChange={(event) => updatePreferences({ boardFilter: event.target.value as typeof boardFilter })}
+                  className={joinClasses(
+                    "h-9 cursor-pointer appearance-none rounded-lg border border-emerald-200 bg-emerald-100 pl-2 pr-6 font-medium text-emerald-950 focus-visible:ring-2 focus-visible:ring-emerald-500 min-[85rem]:pl-3 min-[85rem]:pr-7",
+                    isWorkingBoard && "w-22 min-[85rem]:w-26",
+                  )}
+                >
+                  {CLIENT_BOARD_QUICK_FILTERS.map(({ value, label }) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+                <ChevronDown aria-hidden className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-emerald-950" />
+              </div>
+            )}
             <ClientFilterMultiselect
               label="Filtrar por gestión"
               summary={gestionFilterLabel}
+              compactSummary={gestionFilterIsDefault ? "Pendientes" : `Gestión (${gestionFilters.length})`}
               options={CLIENT_GESTION_FILTER_OPTIONS}
               selected={gestionFilters}
               onChange={(values) => updatePreferences({ gestionFilters: values })}
@@ -1051,6 +1073,7 @@ export function ExecutiveClientsPanel({
             <ClientFilterMultiselect
               label="Filtrar por origen"
               summary={originFilterLabel}
+              compactSummary={originFilters.length ? `Origen (${originFilters.length})` : "Origen"}
               options={CLIENT_ORIGIN_FILTER_OPTIONS}
               selected={originFilters}
               onChange={(values) => {
@@ -1065,6 +1088,7 @@ export function ExecutiveClientsPanel({
               <ClientFilterMultiselect
                 label="Filtrar por estados"
                 summary={statusFilterLabel}
+                compactSummary={displayedStatusFilters.length ? `Estados (${displayedStatusFilters.length})` : "Estados"}
                 options={statusFilterOptions}
                 selected={displayedStatusFilters}
                 onChange={(values) => updatePreferences({
@@ -1080,6 +1104,7 @@ export function ExecutiveClientsPanel({
               <ClientFilterMultiselect
                 label="Filtrar por ejecutivos"
                 summary={executiveFilterLabel}
+                compactSummary={executiveFilterIds.length ? `Ejecutivos (${executiveFilterIds.length})` : "Ejecutivos"}
                 options={executiveFilterOptions}
                 selected={executiveFilterIds}
                 onChange={(values) => updatePreferences({ executiveFilterIds: values })}
@@ -1088,22 +1113,23 @@ export function ExecutiveClientsPanel({
                 hint="Sin selección: todos los ejecutivos."
               />
             ) : null}
-            <div className="flex min-w-0 items-center gap-1 sm:col-span-2 md:col-span-1 lg:w-48 2xl:w-52">
+            <div className="flex min-w-0 items-center rounded-lg border border-border bg-white sm:col-span-2 md:col-span-1 lg:shrink-0">
               <select
                 id="clients-sort-key"
                 aria-label="Ordenar por"
+                title={`Ordenar por ${CLIENTS_SORT_OPTIONS.find(option => option.key === sortKey)?.label}`}
                 value={sortKey}
                 onChange={(event) => {
                   const nextKey = event.target.value as ClientsSortKey;
                   updatePreferences({ sortKey: nextKey, sortDirection: nextKey === "registro" ? "desc" : "asc" });
                 }}
-                className={joinClasses("h-11 min-w-0 flex-1 rounded-lg px-3 text-sm sm:h-9 lg:px-2", ui.input)}
+                className="h-11 min-w-0 flex-1 cursor-pointer rounded-l-lg px-3 focus-visible:ring-2 focus-visible:ring-primary/30 sm:h-8.5 lg:field-sizing-content lg:appearance-none lg:pl-2 lg:pr-0 min-[85rem]:pl-3"
               >
                 {CLIENTS_SORT_OPTIONS.filter(
                   (option) => isAdmin || !option.adminOnly,
                 ).map((option) => (
                   <option key={option.key} value={option.key}>
-                    Orden: {option.label}
+                    {option.key === "registro" ? "Fecha" : option.label}
                   </option>
                 ))}
               </select>
@@ -1112,7 +1138,7 @@ export function ExecutiveClientsPanel({
                 size="sm"
                 variant="ghost"
                 onClick={() => updatePreferences({ sortDirection: sortDirection === "asc" ? "desc" : "asc" })}
-                className="size-11 shrink-0 border border-border bg-white px-0 sm:size-9"
+                className="size-11 shrink-0 px-0! sm:size-8.5 lg:w-7 xl:w-8.5"
                 aria-label={sortDirection === "asc" ? "Orden ascendente" : "Orden descendente"}
                 title={sortDirection === "asc" ? "Ascendente" : "Descendente"}
               >
@@ -1125,10 +1151,10 @@ export function ExecutiveClientsPanel({
             </div>
           </div>
         </div>
-        <div className="col-start-2 row-start-1 flex items-center justify-end gap-2 xl:col-start-3">
+        <div className="flex shrink-0 items-center justify-end gap-1 max-[23rem]:justify-between min-[23rem]:col-start-2 min-[23rem]:row-start-1 xl:gap-2">
           <div
             className={joinClasses(
-              "inline-flex shrink-0 rounded-lg p-0.5",
+              "inline-flex shrink-0 rounded-lg bg-white p-0.5 lg:h-9 lg:items-center lg:p-0",
               ui.borderHairline,
             )}
             role="group"
@@ -1141,8 +1167,7 @@ export function ExecutiveClientsPanel({
               aria-label="Vista de tabla"
               title="Vista de tabla"
               className={joinClasses(
-                touchTarget,
-                "rounded-md px-0 transition sm:h-9 sm:min-h-9 sm:min-w-9 sm:px-2",
+                viewButtonClass,
                 viewMode === "table"
                   ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted hover:bg-surface-hover hover:text-foreground",
@@ -1157,8 +1182,7 @@ export function ExecutiveClientsPanel({
               aria-label="Vista de cuadros"
               title="Vista de cuadros"
               className={joinClasses(
-                touchTarget,
-                "rounded-md px-0 transition sm:h-9 sm:min-h-9 sm:min-w-9 sm:px-2",
+                viewButtonClass,
                 viewMode === "cards"
                   ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted hover:bg-surface-hover hover:text-foreground",
@@ -1173,8 +1197,7 @@ export function ExecutiveClientsPanel({
               aria-label="Vista de tablero"
               title="Vista de tablero"
               className={joinClasses(
-                touchTarget,
-                "rounded-md px-0 transition sm:h-9 sm:min-h-9 sm:min-w-9 sm:px-2",
+                viewButtonClass,
                 viewMode === "board"
                   ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted hover:bg-surface-hover hover:text-foreground",
@@ -1184,7 +1207,7 @@ export function ExecutiveClientsPanel({
             </button>
           </div>
           <AdminRefreshButton
-            compactMobile
+            iconOnly
             loading={(isFetching || (isWorkingBoard && boardQuotationsQuery.isFetching)) && !loading && !boardLoading}
             onClick={() => void handleRefresh()}
           />
@@ -1196,11 +1219,11 @@ export function ExecutiveClientsPanel({
             title="Agregar cliente"
             className={joinClasses(
               touchTarget,
-              "px-0 sm:h-9 sm:min-h-9 sm:min-w-9 min-[1440px]:min-w-0 min-[1440px]:px-3",
+              "px-0! sm:h-9 sm:min-h-9 sm:min-w-9 lg:min-h-9 lg:min-w-9 min-[72rem]:gap-1 min-[72rem]:px-2.5!",
             )}
           >
-            <IconUserPlus className="size-4 min-[1440px]:mr-1.5" />
-            <span className="hidden min-[1440px]:inline">Agregar cliente</span>
+            <Plus aria-hidden className="size-4" />
+            <span className="hidden min-[72rem]:inline">Cliente</span>
           </Button>
           {AUTOMATIC_CLIENT_ASSIGNMENT_ENABLED && isAdmin && unassignedCount > 0 ? (
             <Button
@@ -1236,7 +1259,7 @@ export function ExecutiveClientsPanel({
           ) : null}
         </div>
         {isBoard ? (
-          <div role="group" aria-label="Filtros rápidos del tablero" className="col-span-full flex flex-wrap items-center gap-1.5">
+          <div role="group" aria-label="Filtros rápidos del tablero" className="col-span-full grid grid-cols-2 items-center gap-1.5 min-[440px]:flex lg:hidden">
             {CLIENT_BOARD_QUICK_FILTERS.map(({ value, label }) => (
               <Button
                 key={value}

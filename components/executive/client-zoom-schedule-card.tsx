@@ -64,7 +64,7 @@ function schedulerFromPipelineNotes(
 ): string | null {
   for (const line of listPipelineModificationLines(notes)) {
     const body = stripPipelineNotePrefix(line);
-    if (!/^(Agendado|Reagendado)\s+para\b/i.test(body)) continue;
+    if (!/^(Agendado|Reagendado|Reunión Zoom (?:agendada|actualizada))\s+para\b/i.test(body)) continue;
     const stamp = extractPipelineNoteStamp(line);
     const who = stamp?.match(/·\s*([^\]]+)\]/)?.[1]?.trim();
     if (who) return who;

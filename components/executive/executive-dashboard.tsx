@@ -181,7 +181,7 @@ function ExecutiveDashboardContent() {
 
         {shouldRenderSection("calendario") ? (
           <Activity mode={section === "calendario" ? "visible" : "hidden"}>
-            <ExecutiveCalendarPanel />
+            <ExecutiveCalendarPanel onNotify={notify} />
           </Activity>
         ) : null}
 

@@ -11,6 +11,7 @@ import { AUTH_REALM } from "@/lib/auth/constants";
 import type { ExecutiveSessionUser } from "@/lib/auth/types";
 import type { RedirectClientToPremiumInput } from "@/types/client-pipeline";
 import { isClientContactMethod } from "@/types/client-pipeline";
+import { isCalendlyTeamId } from "@/lib/calendly/labels";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -52,6 +53,13 @@ function parseRedirectPayload(payload: unknown): RedirectClientToPremiumInput {
     );
   }
   input.appointmentAt = appointmentDate.toISOString();
+
+  if (data.zoomTeam !== undefined) {
+    if (!isCalendlyTeamId(data.zoomTeam) || input.contactMethod !== "ZOOM") {
+      throw new ApiError("Selecciona un equipo Zoom válido.", 400, "ZOOM_INVALID_TEAM");
+    }
+    input.zoomTeam = data.zoomTeam;
+  }
 
   if (data.executiveAccountId !== undefined) {
     if (data.executiveAccountId === null) {
@@ -96,6 +104,7 @@ export async function POST(request: Request, context: RouteContext) {
       executiveAccountId: user.id,
       isAdmin,
       canRunZoomWorkflow: canRedirectToPremium,
+      executiveKind,
     });
 
     return NextResponse.json(updated);

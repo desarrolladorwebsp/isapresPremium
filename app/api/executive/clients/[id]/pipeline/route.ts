@@ -77,6 +77,14 @@ function parsePipelinePayload(payload: unknown): UpdateClientPipelineInput {
     }
   }
 
+  if (data.completeZoomMeeting !== undefined) {
+    if (data.completeZoomMeeting !== true || input.nextCallAt !== null) {
+      throw new ApiError("Para completar la reunión se debe cerrar la gestión agendada.", 400, "INVALID_INPUT");
+    }
+    input.completeZoomMeeting = true;
+    if (typeof data.expectedMeetingStart === "string") input.expectedMeetingStart = data.expectedMeetingStart;
+  }
+
   if (data.reminderAt !== undefined) {
     if (data.reminderAt !== null &&
         (typeof data.reminderAt !== "string" || !Number.isFinite(Date.parse(data.reminderAt)))) {

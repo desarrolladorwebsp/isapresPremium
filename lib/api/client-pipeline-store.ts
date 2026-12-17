@@ -48,7 +48,9 @@ import { CLIENT_CONTACT_METHOD_LABELS } from "@/types/client-pipeline";
 import type { UserRecord } from "@/types/user";
 import { sendpulseOriginLabel } from "@/lib/sendpulse/origin-label";
 import { CLIENT_ORIGIN_OPTIONS, isClientOrigin } from "@/types/user";
-import type { ExecutiveKind, Prisma } from "@prisma/client";
+import type { ExecutiveKind, Prisma, User } from "@prisma/client";
+import { isDirectZoomEnabled } from "@/lib/zoom/config";
+import { findActiveZoomMeeting, lockZoom, parseZoomStart, scheduleDirectZoomMeeting } from "@/lib/zoom/meeting-store";
 import {
   appendPipelineNoteLine,
   canAccessInternalPipelineNotes,
@@ -439,11 +441,44 @@ export async function updateClientPipeline(
   }
 
   try {
-    const user = await prisma.user.update({
+    const save = (db: Prisma.TransactionClient) => db.user.update({
       where: { id: userId, updatedAt: existing.updatedAt },
       data,
       include: clientRecordInclude,
     });
+    const changesAgenda = input.nextCallAt !== undefined &&
+      parseNextCallAt(input.nextCallAt)?.getTime() !== existing.nextCallAt?.getTime();
+    const changesChannel = input.preferredContactMethod !== undefined &&
+      input.preferredContactMethod !== existing.preferredContactMethod;
+    const closing = nextStatus === "PAUSADO" || nextStatus === "PERDIDO" || nextStatus === "RECEPCIONADO";
+    const user = isDirectZoomEnabled() && (closing || changesAgenda || changesChannel || input.completeZoomMeeting)
+      ? await prisma.$transaction(async (db) => {
+          await lockZoom(db, `client:${userId}`);
+          const meeting = await findActiveZoomMeeting(db, userId);
+          if (input.completeZoomMeeting && input.expectedMeetingStart && input.expectedMeetingStart !== existing.nextCallAt?.toISOString()) {
+            throw new ApiError("La cita ya cambió. Actualiza la ficha.", 409, "ZOOM_CHANGED");
+          }
+          if (meeting) {
+            if (closing && !input.completeZoomMeeting) {
+              throw new ApiError("Hay una reserva Zoom activa. Cancélala o regístrala como realizada si ya terminó antes de cambiar el estado.", 409, "ZOOM_ACTIVE");
+            }
+            if (meeting.status !== "SCHEDULED" || !input.completeZoomMeeting || input.nextCallAt !== null || changesChannel) {
+              throw new ApiError("Gestiona el horario o la cancelación desde la reunión Zoom de la ficha.", 409, "ZOOM_MANAGED_MEETING");
+            }
+            if (input.expectedMeetingStart !== meeting.startsAt.toISOString() ||
+                existing.nextCallAt?.getTime() !== +meeting.startsAt || existing.zoomJoinUrl !== meeting.joinUrl) {
+              throw new ApiError("La reunión cambió. Actualiza la ficha antes de finalizarla.", 409, "ZOOM_CHANGED");
+            }
+            if (+meeting.endsAt > Date.now()) {
+              throw new ApiError("Solo puedes marcar la reunión como realizada cuando termine su horario.", 409, "ZOOM_NOT_FINISHED");
+            }
+            await db.zoomMeeting.update({ where: { id: meeting.id }, data: { status: "COMPLETED" } });
+            data.confirmationCallAt = null;
+            data.zoomJoinUrl = null;
+          }
+          return save(db);
+        })
+      : await save(prisma);
     return mapDbClientRecord(user);
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "P2025") {
@@ -459,7 +494,7 @@ export async function updateClientPipeline(
  */
 export async function markClientConfirmationCall(
   userId: string,
-  input: { outcome?: string | null },
+  input: { outcome?: string | null; expectedStart?: string | null },
   actor: {
     executiveAccountId: string;
     isAdmin: boolean;
@@ -488,6 +523,9 @@ export async function markClientConfirmationCall(
     actor.executiveAccountId,
     actor.isAdmin,
   );
+  if (input.expectedStart !== undefined && input.expectedStart !== (existing.nextCallAt?.toISOString() ?? null)) {
+    throw new ApiError("El horario cambió. Revisa la reunión antes de confirmarla.", 409, "ZOOM_CHANGED");
+  }
   const outcome =
     input.outcome?.trim() ||
     "Confirmación Zoom realizada (recordatorio previo a reunión Premium).";
@@ -499,7 +537,7 @@ export async function markClientConfirmationCall(
   );
 
   const user = await prisma.user.update({
-    where: { id: userId },
+    where: { id: userId, updatedAt: existing.updatedAt },
     data: {
       confirmationCallAt: null,
       lastCallOutcome: outcome,
@@ -573,9 +611,11 @@ export async function redirectClientToIsapresPremium(
   actor: {
     executiveAccountId: string;
     isAdmin: boolean;
+    executiveKind?: ExecutiveKind | null;
     /** Actor autorizado al flujo Zoom (Zoom o Isapres Premium). */
     canRunZoomWorkflow: boolean;
   },
+  recoveryId?: string,
 ): Promise<UserRecord> {
   if (!actor.isAdmin && !actor.canRunZoomWorkflow) {
     throw new ApiError(
@@ -651,51 +691,60 @@ export async function redirectClientToIsapresPremium(
     timeStyle: "short",
   }).format(appointmentAt);
 
-  const nextNotes = appendPipelineNoteLine(
-    existing.pipelineNotes,
-    `Redirigido a Ejecutivo Isapres Premium. Contacto: ${
-      CLIENT_CONTACT_METHOD_LABELS[input.contactMethod]
-    }. Atención solicitada: ${whenLabel}. Confirmación Zoom ~${CONFIRMATION_CALL_LEAD_MINUTES} min antes.`,
-    actorName,
-  );
-
   const previousAssignedId = existing.assignedExecutiveId;
-  /** Quien tenía el cliente (o el actor Zoom) sigue en seguimiento hasta el cierre. */
-  const trackerId =
-    previousAssignedId && previousAssignedId !== targetId
-      ? previousAssignedId
-      : !actor.isAdmin && actor.executiveAccountId !== targetId
+  const executiveId = targetId;
+  const persistRedirect = async (db: Prisma.TransactionClient, current: User, agenda?: Prisma.UserUpdateInput) => {
+    const trackerId = current.assignedExecutiveId && current.assignedExecutiveId !== executiveId
+      ? current.assignedExecutiveId
+      : !actor.isAdmin && actor.executiveAccountId !== executiveId
         ? actor.executiveAccountId
-        : existing.trackingExecutiveId &&
-            existing.trackingExecutiveId !== targetId
-          ? existing.trackingExecutiveId
-          : null;
+        : current.trackingExecutiveId !== executiveId ? current.trackingExecutiveId : null;
+    const nextCallAt = agenda?.nextCallAt instanceof Date ? agenda.nextCallAt : appointmentAt;
+    const nextNotes = appendPipelineNoteLine(
+      typeof agenda?.pipelineNotes === "string" ? agenda.pipelineNotes : current.pipelineNotes,
+      `Redirigido a Ejecutivo Isapres Premium. Contacto: ${CLIENT_CONTACT_METHOD_LABELS[input.contactMethod]}. Atención solicitada: ${whenLabel}. Confirmación Zoom ~${CONFIRMATION_CALL_LEAD_MINUTES} min antes.`,
+      actorName,
+    );
+    const user = await db.user.update({
+      where: { id: userId, updatedAt: current.updatedAt },
+      data: {
+        ...agenda,
+        assignedExecutive: { connect: { id: executiveId } },
+        ...(trackerId ? { trackingExecutive: { connect: { id: trackerId } } } : {}),
+        pipelineStatus: "NUEVO",
+        pipelineNotes: nextNotes,
+        lastCallOutcome: `Redirigido a Isapres Premium · ${CLIENT_CONTACT_METHOD_LABELS[input.contactMethod]} · ${whenLabel}`,
+        preferredContactMethod: input.contactMethod,
+        nextCallAt,
+        confirmationCallAt: computeConfirmationCallAt(nextCallAt),
+      },
+      include: clientRecordInclude,
+    });
+    await db.quote.updateMany({
+      where: { userId, executiveAccountId: null },
+      data: { executiveAccountId: executiveId },
+    });
+    return user;
+  };
 
-  const confirmationCallAt = computeConfirmationCallAt(appointmentAt);
+  let updated: UserRecord & { emailStatus?: import("@/types/zoom-meeting").ZoomEmailStatus };
+  let redirected = true;
+  if (isDirectZoomEnabled() && input.contactMethod === "ZOOM") {
+    if (!input.zoomTeam) throw new ApiError("Selecciona un equipo Zoom.", 400, "ZOOM_INVALID_TEAM");
+    const result = await scheduleDirectZoomMeeting({
+      clientId: userId, team: input.zoomTeam, startsAt: recoveryId ? appointmentAt : parseZoomStart(input.appointmentAt), recoveryId,
+      actor: { ...actor, name: actorName }, redirect: { targetId: executiveId, apply: persistRedirect },
+    });
+    updated = { ...result.client, emailStatus: result.emailStatus };
+    redirected = result.redirected;
+  } else {
+    if (isDirectZoomEnabled() && await findActiveZoomMeeting(prisma, userId)) {
+      throw new ApiError("Cancela la reunión Zoom antes de derivar por otro canal.", 409, "ZOOM_MANAGED_MEETING");
+    }
+    updated = mapDbClientRecord(await prisma.$transaction((db) => persistRedirect(db, existing)));
+  }
 
-  const user = await prisma.user.update({
-    where: { id: userId },
-    data: {
-      assignedExecutive: { connect: { id: targetId } },
-      ...(trackerId
-        ? { trackingExecutive: { connect: { id: trackerId } } }
-        : {}),
-      pipelineStatus: "NUEVO",
-      pipelineNotes: nextNotes,
-      lastCallOutcome: `Redirigido a Isapres Premium · ${CLIENT_CONTACT_METHOD_LABELS[input.contactMethod]} · ${whenLabel}`,
-      preferredContactMethod: input.contactMethod,
-      nextCallAt: appointmentAt,
-      confirmationCallAt,
-    },
-    include: clientRecordInclude,
-  });
-
-  await prisma.quote.updateMany({
-    where: { userId, executiveAccountId: null },
-    data: { executiveAccountId: targetId },
-  });
-
-  if (previousAssignedId !== targetId) {
+  if (redirected && previousAssignedId !== targetId && (!recoveryId || process.env.ZOOM_EMAIL_MODE === "send")) {
     queueExecutiveClientAssignmentEmail({
       clientUserId: userId,
       executiveAccountId: targetId,
@@ -703,7 +752,7 @@ export async function redirectClientToIsapresPremium(
     });
   }
 
-  return mapDbClientRecord(user);
+  return updated;
 }
 
 export type RedirectEligibleStaff = {
