@@ -147,6 +147,7 @@ enum ZoomMeetingStatus {
   CANCELED
   COMPLETED
   FAILED
+  NO_SHOW
 }
 
 model Isapre {
@@ -481,6 +482,7 @@ model ZoomMeeting {
   reminderVersion  Int               @default(0) @map("reminder_version")
   reminderSentAt   DateTime?         @map("reminder_sent_at")
   clientConfirmedAt DateTime?        @map("client_confirmed_at")
+  manualConfirmedAt DateTime?        @map("manual_confirmed_at")
   createdAt        DateTime          @default(now()) @map("created_at")
   updatedAt        DateTime          @updatedAt @map("updated_at")
 

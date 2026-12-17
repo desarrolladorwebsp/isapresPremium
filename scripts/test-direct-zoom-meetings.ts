@@ -230,6 +230,22 @@ async function main() {
   assert.equal(edited.meeting.joinUrl, first.meeting.joinUrl);
   assert.equal(edited.client.confirmationCallAt, new Date(later.getTime() - 600_000).toISOString());
   assert.equal(emails.length, 0);
+  const manual = { action: "attendance", meetingId: first.meeting.id, expectedStart: later.toISOString(), status: "CONFIRMED" };
+  await read(await call(PATCH, firstId, "PATCH", manual, outsiderCookie), 403);
+  await read(await call(PATCH, firstId, "PATCH", { ...manual, expectedStart: startsAt.toISOString() }), 409);
+  for (const status of ["CANCELED", "REMINDER_SENT", "SCHEDULED"]) {
+    await read(await call(PATCH, firstId, "PATCH", { ...manual, status }), 400);
+  }
+  for (const status of ["COMPLETED", "NO_SHOW"]) {
+    await read(await call(PATCH, firstId, "PATCH", { ...manual, status }), 409);
+  }
+  const manualResult = await read<typeof first>(await call(PATCH, firstId, "PATCH", manual));
+  checkKpis([manualResult.client], 1);
+  assert.equal(manualResult.client.confirmationCallAt, null);
+  const manualEvent = (await calendar()).find(e => e.id === firstId)!;
+  assert.equal(manualEvent.meetingStatus, "CONFIRMED");
+  assert.ok(manualEvent.manualConfirmedAt && !manualEvent.clientConfirmedAt);
+  await read(await call(PATCH, firstId, "PATCH", manual), 409);
   const firstRemote = [...hosted.get("EQUIPO_1")!.values()][0]!;
   assert.equal(Date.parse(firstRemote.start_time), later.getTime());
   await read(await call(DELETE, firstId, "DELETE", {
@@ -239,6 +255,7 @@ async function main() {
   firstRemote.start_time = startsAt.toISOString();
   const refreshed = await read<typeof first>(await call(PATCH, firstId, "PATCH", { action: "refresh", meetingId: first.meeting.id }));
   assert.equal(refreshed.client.nextCallAt, startsAt.toISOString());
+  assert.ok(!(await calendar()).find(e => e.id === firstId)?.manualConfirmedAt);
 
   await read(await call(DELETE, firstId, "DELETE", { meetingId: first.meeting.id, expectedStart: startsAt.toISOString() }));
   await read(await call(DELETE, firstId, "DELETE", { meetingId: first.meeting.id }));
@@ -460,6 +477,10 @@ async function main() {
   assert.equal((await sendDueZoomReminders()).sent, 1);
   assert.equal((await currentEvent())?.meetingStatus, "REMINDER_SENT");
   const newToken = getToken();
+  await read(await call(PATCH, timeoutId, "PATCH", { ...manual, meetingId: scheduledNow.meeting.id,
+    expectedStart: moved.toISOString() }));
+  assert.equal((await currentEvent())?.meetingStatus, "CONFIRMED");
+  assert.ok((await currentEvent())?.manualConfirmedAt && !(await currentEvent())?.clientConfirmedAt);
   assert.notEqual(newToken, token);
   await read(await call(DELETE, timeoutId, "DELETE", {
     meetingId: scheduledNow.meeting.id, expectedStart: moved.toISOString(),
@@ -468,6 +489,34 @@ async function main() {
   assert.equal(await currentEvent(), undefined);
   assert.equal((await calendarWithHistory()).find(e => e.id === "zoom:" + scheduledNow.meeting.id)?.meetingStatus, "CANCELED");
   assert.equal((await sendDueZoomReminders()).sent, 0);
+  const emailCount = emails.length;
+  for (const status of ["NO_SHOW", "COMPLETED"]) {
+    const id = "qa-manual-" + status;
+    const joinUrl = "https://zoom.us/j/" + status;
+    const client = await prisma.user.create({ data: {
+      id, fullName: id, email: id + "@example.invalid", assignedExecutiveId: executive.id,
+      nextCallAt: past, preferredContactMethod: "ZOOM", zoomJoinUrl: joinUrl, reminderAt: reminder,
+    } });
+    const booking = await prisma.zoomMeeting.create({ data: {
+      clientId: id, team: "EQUIPO_1", accountId: "qa-account-EQUIPO_1", hostUser: "qa",
+      startsAt: past, endsAt: new Date(+past + 1800000), meetingId: id, joinUrl, status: "SCHEDULED",
+    } });
+    const payload = { ...manual, meetingId: booking.id, expectedStart: past.toISOString(), status };
+    const result = await read<{ client: UserRecord }>(await call(PATCH, id, "PATCH", payload, outsiderCookie));
+    checkKpis([result.client], 0);
+    assert.equal(result.client.nextCallAt, null);
+    const saved = await prisma.user.findUniqueOrThrow({ where: { id } });
+    assert.equal(saved.zoomJoinUrl, null);
+    assert.equal(saved.pipelineStatus, client.pipelineStatus);
+    assert.deepEqual(saved.reminderAt, reminder);
+    assert.ok(saved.pipelineNotes?.includes(executive.fullName));
+    const archived = (await calendarWithHistory(executive.id)).find(e => e.id === "zoom:" + booking.id);
+    assert.equal(archived?.meetingStatus, status);
+    assert.ok(!archived.zoomBookingId && !archived.zoomJoinUrl);
+    await read(await call(PATCH, id, "PATCH", payload), 409);
+  }
+  assert.equal(emails.length, emailCount);
+  console.log("OK estados manuales, permisos, historial, avisos y KPI.");
   console.log("OK recordatorio a 20 minutos, simulación, reintento, concurrencia, correo corporativo, WhatsApp, confirmación, cambio y cancelación.");
   console.log("OK Zoom directo: autor, aviso por correo y edición concurrente, 3 cuentas simultáneas, permisos, agenda, conflictos, edición, consulta, cancelación, reunión realizada, recuperación y derivación.");
 }

@@ -1,5 +1,30 @@
 import type { CalendarCallEvent, CalendarMeetingStatus } from "@/types/calendar";
 
+export const STATUS_LABELS = {
+  PENDING: "Pendiente de confirmación",
+  REMINDER_SENT: "Recordatorio enviado",
+  CONFIRMED: "Reserva confirmada",
+  CANCELED: "Cancelada",
+  COMPLETED: "Realizada",
+  NO_SHOW: "No asistió",
+} satisfies Record<CalendarMeetingStatus, string>;
+
+export const ACTIVITY_LABELS = {
+  WHATSAPP: "WhatsApp",
+  ZOOM: "Zoom",
+  REMINDER: "Recordatorio",
+} as const;
+export type CalendarActivity = keyof typeof ACTIVITY_LABELS;
+
+export function calendarActivity(event: CalendarCallEvent): CalendarActivity | null {
+  if (event.kind === "reminder") return "REMINDER";
+  // The preliminary confirmation call is a task, not a second meeting.
+  if (event.kind !== "call") return null;
+  if (event.contactMethod === "WHATSAPP") return "WHATSAPP";
+  return event.contactMethod === "ZOOM" || event.zoomBookingId || event.zoomJoinUrl || event.calendlyTeam
+    ? "ZOOM" : null;
+}
+
 export function calendarExecutiveName(event: CalendarCallEvent) {
   return event.kind === "call"
     ? event.scheduledByName?.trim() || "Autor sin registrar"
@@ -17,6 +42,7 @@ export function filterCalendarEvents(
   events: CalendarCallEvent[],
   selected: CalendarExecutive | null,
   status: CalendarMeetingStatus | "",
+  activity: CalendarActivity | "" = "",
 ) {
   const idsByName = new Map<string, Set<string>>();
   function register(name: string, id?: string | null) {
@@ -43,7 +69,8 @@ export function filterCalendarEvents(
     const name = calendarExecutiveName(event);
     const key = keyFor(name, executiveId(event));
     options.set(key, name);
-    return (!selectedValue || selectedValue === key) && (!status || event.meetingStatus === status);
+    return (!selectedValue || selectedValue === key) && (!status || event.meetingStatus === status) &&
+      (!activity || calendarActivity(event) === activity);
   });
   // Keep the selected filter available even in a period without matching events.
   if (selected && !options.has(selectedValue)) options.set(selectedValue, selected.name);

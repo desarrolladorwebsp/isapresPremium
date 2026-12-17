@@ -14,6 +14,7 @@ import {
   parseZoomStart,
   publicZoomMeeting,
   readZoomClient,
+  recordZoomAttendance,
   scheduleDirectZoomMeeting,
   type ZoomActor,
 } from "@/lib/zoom/meeting-store";
@@ -103,6 +104,16 @@ export async function PATCH(request: Request, context: RouteContext) {
     assertEnabled();
     const { id } = await context.params;
     const data = await payload(request);
+    if (data.action === "attendance") {
+      const { status, expectedStart } = data;
+      if ((status !== "CONFIRMED" && status !== "COMPLETED" && status !== "NO_SHOW") ||
+          typeof expectedStart !== "string") {
+        throw new ApiError("Revisa el estado y el horario de la reunión.", 400, "INVALID_INPUT");
+      }
+      return NextResponse.json(await recordZoomAttendance({
+        clientId: id, meetingId: readMeetingId(data.meetingId), actor, expectedStart, status,
+      }));
+    }
     if (data.action !== "refresh" && data.action !== "reschedule") {
       throw new ApiError("Acción de reunión inválida.", 400, "INVALID_INPUT");
     }

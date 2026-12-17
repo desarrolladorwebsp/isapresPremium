@@ -168,6 +168,7 @@ export async function fetchZoomAvailability(clientId: string, availabilityAt: st
 type ZoomMeetingAction =
   | { action: "schedule"; team: CalendlyTeamId; startsAt: string; note?: string }
   | { action: "reschedule"; meetingId: string; startsAt: string; note?: string; expectedStart: string; notifyClient?: boolean; expectedEmail?: string }
+  | { action: "attendance"; meetingId: string; expectedStart: string; status: "CONFIRMED" | "COMPLETED" | "NO_SHOW" }
   | { action: "refresh"; meetingId: string }
   | { action: "cancel"; meetingId: string; expectedStart: string; notifyClient?: boolean; expectedEmail?: string };
 

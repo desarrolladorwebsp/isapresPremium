@@ -7,7 +7,7 @@ export type ZoomMeetingRecord = {
   team: CalendlyTeamId;
   startsAt: string;
   endsAt: string;
-  status: "CREATING" | "SCHEDULED" | "CANCELED" | "COMPLETED" | "FAILED";
+  status: "CREATING" | "SCHEDULED" | "CANCELED" | "COMPLETED" | "NO_SHOW" | "FAILED";
   joinUrl: string | null;
   pendingRedirect: boolean;
 };

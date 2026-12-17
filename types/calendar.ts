@@ -1,7 +1,7 @@
 import type { ClientPipelineStatus } from "@/types/client-pipeline";
 import type { ExecutiveKind } from "@/types/staff-account";
 
-export type CalendarMeetingStatus = "PENDING" | "REMINDER_SENT" | "CONFIRMED" | "CANCELED" | "COMPLETED";
+export type CalendarMeetingStatus = "PENDING" | "REMINDER_SENT" | "CONFIRMED" | "CANCELED" | "COMPLETED" | "NO_SHOW";
 
 /** La confirmación de la reserva no acredita asistencia. */
 export interface CalendarCallEvent {
@@ -13,6 +13,8 @@ export interface CalendarCallEvent {
   kind: "call" | "confirmation" | "reminder";
   meetingStatus?: CalendarMeetingStatus;
   clientConfirmedAt?: string | null;
+  manualConfirmedAt?: string | null;
+  zoomEndsAt?: string;
   scheduledById?: string | null;
   scheduledByName?: string | null;
   /** Id interno de la reserva activa, nunca el identificador externo de Zoom. */

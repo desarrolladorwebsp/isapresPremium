@@ -118,7 +118,7 @@ export function apiForMeeting(meeting: ZoomMeeting) {
 
 function meetingAgenda(client: User, meeting: ZoomMeeting, remote: RemoteZoomMeeting, actor: ZoomActor, note?: string): Prisma.UserUpdateInput {
   const action = meeting.status === "CREATING" ? "agendada" : "actualizada";
-  const confirmationCallAt = (client.confirmationCallAt || (meeting.clientConfirmedAt && meeting.redirectTargetId)) &&
+  const confirmationCallAt = (client.confirmationCallAt || ((meeting.clientConfirmedAt || meeting.manualConfirmedAt) && meeting.redirectTargetId)) &&
     client.nextCallAt?.getTime() !== remote.startsAt.getTime()
     ? computeConfirmationCallAt(remote.startsAt)
     : undefined;
@@ -274,6 +274,52 @@ export async function scheduleDirectZoomMeeting(input: {
   return finishCreation(meeting, remote, input.actor, input);
 }
 
+// Attendance is recorded in the CRM. Only cancellation changes the booking in Zoom.
+export async function recordZoomAttendance(input: {
+  clientId: string; meetingId: string; expectedStart: string; actor: ZoomActor;
+  status: "CONFIRMED" | "COMPLETED" | "NO_SHOW";
+}) {
+  return prisma.$transaction(async db => {
+    await lockZoom(db, `client:${input.clientId}`);
+    const client = await readZoomClient(db, input.clientId, input.actor, "write");
+    const meeting = await findActiveZoomMeeting(db, client.id);
+    if (!meeting || meeting.id !== input.meetingId || meeting.status !== "SCHEDULED" ||
+        meeting.startsAt.toISOString() !== input.expectedStart || !meeting.joinUrl ||
+        client.zoomJoinUrl !== meeting.joinUrl || client.nextCallAt?.getTime() !== +meeting.startsAt) {
+      throw new ApiError("La reunión cambió. Actualiza el calendario antes de continuar.", 409, "ZOOM_CHANGED");
+    }
+    const now = new Date();
+    const confirming = input.status === "CONFIRMED";
+    if (confirming && (meeting.clientConfirmedAt || meeting.manualConfirmedAt || meeting.endsAt <= now)) {
+      throw new ApiError("La asistencia ya se confirmó o terminó el horario de la reunión.", 409, "ZOOM_CHANGED");
+    }
+    if (!confirming && meeting.endsAt > now) {
+      throw new ApiError("Espera a que termine el horario de la reunión para registrar el resultado.", 409, "ZOOM_NOT_FINISHED");
+    }
+    const outcome = {
+      CONFIRMED: "Asistencia a Zoom confirmada manualmente",
+      COMPLETED: "Reunión Zoom realizada",
+      NO_SHOW: "El cliente no asistió a la reunión Zoom",
+    }[input.status];
+    const updated = await db.zoomMeeting.update({
+      where: { id: meeting.id, updatedAt: meeting.updatedAt },
+      data: input.status === "CONFIRMED" ? { manualConfirmedAt: now } : { status: input.status },
+    });
+    const saved = await db.user.update({
+      where: { id: client.id, updatedAt: client.updatedAt },
+      data: {
+        confirmationCallAt: null,
+        ...(!confirming && { nextCallAt: null, zoomJoinUrl: null }),
+        lastCallOutcome: outcome,
+        pipelineNotes: appendPipelineNoteLine(client.pipelineNotes,
+          `${outcome} · ${localMeetingDate.format(meeting.startsAt)} · ${CALENDLY_TEAM_LABELS[meeting.team]}.`, input.actor.name),
+      },
+      include: clientRecordInclude,
+    });
+    return { meeting: confirming ? publicZoomMeeting(updated) : null, client: mapDbClientRecord(saved) };
+  });
+}
+
 export async function changeDirectZoomMeeting(input: {
   clientId: string; meetingId: string; actor: ZoomActor; startsAt?: Date; cancel?: boolean; note?: string;
   expectedStart?: string;
@@ -359,7 +405,7 @@ export async function changeDirectZoomMeeting(input: {
     const updatedMeeting = await db.zoomMeeting.update({ where: { id: meeting.id }, data: {
       startsAt: remote.startsAt, endsAt: remote.endsAt, joinUrl: remote.joinUrl,
       ...(changed && {
-        reminderVersion: { increment: 1 }, reminderSentAt: null, clientConfirmedAt: null,
+        reminderVersion: { increment: 1 }, reminderSentAt: null, clientConfirmedAt: null, manualConfirmedAt: null,
       }),
     } });
     const updatedClient = isProjected ? await db.user.update({

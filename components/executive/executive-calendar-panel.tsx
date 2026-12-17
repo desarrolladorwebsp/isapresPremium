@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   AdminFormModal,
@@ -36,7 +36,10 @@ import { joinClasses } from "@/lib/utils";
 import { IconBell, IconClock, IconInfo, IconMail, IconPhone, IconUser, IconVideo, IconWhatsApp } from "./executive-icons";
 import type { CalendarCallEvent, CalendarMeetingStatus } from "@/types/calendar";
 import { CLIENT_CONTACT_METHOD_LABELS } from "@/types/client-pipeline";
-import { calendarExecutiveName, filterCalendarEvents, type CalendarExecutive } from "@/lib/executive/calendar-filters";
+import {
+  ACTIVITY_LABELS, STATUS_LABELS, calendarExecutiveName, filterCalendarEvents,
+  type CalendarActivity, type CalendarExecutive,
+} from "@/lib/executive/calendar-filters";
 import type { ExecutiveKind } from "@/types/staff-account";
 
 type CalendarQuickAction = {
@@ -78,7 +81,7 @@ function buildCalendarQuickActions(input: {
   const clientHref = (gestion?: StaffClientGestionAction) =>
     staffClientHref(event.clientId, { flow, gestion });
 
-  if (event.meetingStatus === "CANCELED" || event.meetingStatus === "COMPLETED") return [];
+  if (event.meetingStatus === "CANCELED" || event.meetingStatus === "COMPLETED" || event.meetingStatus === "NO_SHOW") return [];
 
   const actions: CalendarQuickAction[] = [];
   if (event.zoomJoinUrl) {
@@ -372,20 +375,13 @@ function contactDotClass(
   return "bg-primary";
 }
 
-const STATUS_LABELS = {
-  PENDING: "Pendiente de confirmación",
-  REMINDER_SENT: "Recordatorio enviado",
-  CONFIRMED: "Reserva confirmada",
-  CANCELED: "Cancelada",
-  COMPLETED: "Realizada",
-} satisfies Record<CalendarMeetingStatus, string>;
-
 const STATUS_ICON_STYLES = {
   PENDING: "bg-white text-slate-500",
   REMINDER_SENT: "bg-amber-100 text-amber-800",
   CONFIRMED: "bg-[#16a34a] text-white",
   CANCELED: "bg-white text-red-600",
   COMPLETED: "bg-[#16a34a] text-white",
+  NO_SHOW: "bg-orange-600 text-white",
 } satisfies Record<CalendarMeetingStatus, string>;
 
 function MeetingStatusIcon({ status }: { status: CalendarMeetingStatus }) {
@@ -396,6 +392,7 @@ function MeetingStatusIcon({ status }: { status: CalendarMeetingStatus }) {
       STATUS_ICON_STYLES[status],
     )}>
       {status === "PENDING" ? <IconClock className="size-3.5" /> :
+        status === "NO_SHOW" ? <span className="text-sm font-bold">!</span> :
         status === "REMINDER_SENT" ? <IconMail className="size-3.5" /> : (
         <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth={status === "CANCELED" ? 2.8 : 3.5} strokeLinecap="round" strokeLinejoin="round">
@@ -421,8 +418,8 @@ function calendarFilterStyle(active: boolean) {
 
 function CalendarLegend() {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-foreground @min-[75rem]:flex-nowrap @min-[75rem]:gap-x-1.5 @min-[75rem]:text-[11px] @min-[86rem]:gap-x-2 @min-[86rem]:text-xs">
-      {(["REMINDER_SENT", "CONFIRMED", "CANCELED", "COMPLETED"] as const).map((status) => (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-foreground @min-[75rem]:flex-nowrap @min-[75rem]:gap-x-1.5 @min-[75rem]:text-[11px] @min-[94rem]:gap-x-2 @min-[94rem]:text-xs">
+      {(["REMINDER_SENT", "CONFIRMED", "CANCELED", "COMPLETED", "NO_SHOW"] as const).map((status) => (
         <span key={status} className="inline-flex items-center gap-1 whitespace-nowrap">
           <MeetingStatusIcon status={status} />
           {status === "CONFIRMED" ? "Confirmada" : STATUS_LABELS[status]}
@@ -442,7 +439,7 @@ function EventChip({ event, dense = false, onSelect }: {
   const executiveLabel = event.kind === "call" ? "Agendado por" : "Ejecutivo";
   const status = event.meetingStatus;
   const label = [time, event.title, executiveLabel + ": " + executive, status && STATUS_LABELS[status],
-    event.clientConfirmedAt && "Confirmada por el cliente"].filter(Boolean).join(" · ");
+    event.clientConfirmedAt ? "Confirmada por el cliente" : event.manualConfirmedAt && "Confirmada manualmente"].filter(Boolean).join(" · ");
   const ChannelIcon = event.kind === "reminder" ? IconBell : event.kind === "confirmation" ? IconPhone :
     event.contactMethod === "ZOOM" ? IconVideo : event.contactMethod === "WHATSAPP" ? IconWhatsApp : IconPhone;
   return (
@@ -462,6 +459,8 @@ function EventChip({ event, dense = false, onSelect }: {
       <span className="block wrap-anywhere font-bold leading-snug text-primary-dark">{event.clientName}</span>
       {status === "REMINDER_SENT" && <span className="block text-[11px] font-semibold text-amber-900">{STATUS_LABELS[status]}</span>}
       {event.clientConfirmedAt && <span className="block text-[11px] font-semibold text-emerald-800">Cliente confirmó</span>}
+      {event.manualConfirmedAt && !event.clientConfirmedAt && <span className="block text-[11px] font-semibold text-emerald-800">Confirmada manualmente</span>}
+      {status === "NO_SHOW" && <span className="block text-[11px] font-semibold text-orange-800">No asistió</span>}
       {event.kind !== "call" && <span className="block wrap-anywhere text-xs">
         {event.kind === "confirmation" ? "Confirmar Zoom" : event.reminderNote || "Recordatorio"}
       </span>}
@@ -483,6 +482,98 @@ function MeetingDetailField({ label, children, wide }: {
       <dt className="text-sm font-bold text-primary-dark">{label}</dt>
       <dd className="text-sm text-slate-700">{children}</dd>
     </div>
+  );
+}
+
+const MANUAL_STATUSES = ["CONFIRMED", "COMPLETED", "NO_SHOW", "CANCELED"] as const;
+type ManualStatus = typeof MANUAL_STATUSES[number];
+
+function MeetingStatusDialog({ event, onBack, onCancelMeeting, onSaved }: {
+  event: CalendarCallEvent;
+  onBack: () => void;
+  onCancelMeeting: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const cache = useQueryClient();
+  const [selection, setSelection] = useState<ManualStatus>();
+  const [now, setNow] = useState(() => Date.now());
+  const end = Date.parse(event.zoomEndsAt ?? "");
+  useEffect(() => {
+    if (!Number.isFinite(end) || end <= now) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(end - now, 60_000));
+    return () => window.clearTimeout(timer);
+  }, [end, now]);
+  const ended = end <= now;
+  const alreadyConfirmed = Boolean(event.clientConfirmedAt || event.manualConfirmedAt);
+  const options = {
+    CONFIRMED: {
+      disabled: alreadyConfirmed || ended,
+      detail: alreadyConfirmed ? "La asistencia ya está confirmada." : ended ? "El horario ya terminó." :
+        "Registrar que el cliente confirmó por otro medio.",
+    },
+    COMPLETED: { disabled: !ended, detail: "La reunión se llevó a cabo." },
+    NO_SHOW: { disabled: !ended, detail: "El cliente no se presentó a la reunión." },
+    CANCELED: { disabled: false, detail: "Cancelar en Zoom y elegir si se avisa al cliente." },
+  };
+  const save = useMutation({
+    retry: false,
+    mutationFn: (status: Exclude<ManualStatus, "CANCELED">) => {
+      if (!event.zoomBookingId || !event.canManageZoom) throw new Error("La reserva no está disponible.");
+      return manageZoomMeeting(event.clientId, {
+        action: "attendance", meetingId: event.zoomBookingId, expectedStart: event.startsAt, status,
+      });
+    },
+    onSuccess: ({ client }, status) => {
+      syncClientMutationCache(cache, client);
+      onSaved(status === "CONFIRMED" ? "Asistencia confirmada manualmente." :
+        status === "COMPLETED" ? "Reunión marcada como realizada." : "Se registró que el cliente no asistió.");
+    },
+  });
+  return (
+    <AdminFormModal open size="md" title="Cambiar estado de la reunión"
+      onClose={() => { if (!save.isPending) onBack(); }}>
+      <div className="space-y-4 text-sm text-primary-dark">
+        <div>
+          <p className="font-bold wrap-anywhere">{event.clientName}</p>
+          <p>{formatEventDate(event.startsAt)} · {formatEventTime(event.startsAt)} h</p>
+        </div>
+        <fieldset className="space-y-2" disabled={save.isPending}>
+          <legend className="sr-only">Nuevo estado</legend>
+          {MANUAL_STATUSES.map(status => {
+            const { disabled, detail } = options[status];
+            return (
+              <label key={status} className={joinClasses(
+                "flex items-center gap-3 rounded-lg border p-3",
+                disabled ? "border-border bg-slate-50 text-slate-500" : selection === status ?
+                  "cursor-pointer border-primary bg-sky-50" : "cursor-pointer border-border hover:bg-slate-50",
+              )}>
+                <input type="radio" name="meeting-status" value={status} checked={!disabled && selection === status}
+                  disabled={disabled} onChange={() => { setSelection(status); save.reset(); }} />
+                <span className="flex-1">
+                  <span className="flex items-center gap-2 font-bold">
+                    <span aria-hidden="true"><MeetingStatusIcon status={status} /></span>
+                    {status === "CONFIRMED" ? "Confirmada" : STATUS_LABELS[status]}
+                  </span>
+                  <span className="mt-1 block text-xs">{detail}</span>
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+        {!ended && <p className="text-xs text-slate-600">«Realizada» y «No asistió» se habilitan al terminar la reunión.</p>}
+        {save.isError && <p role="alert" className="text-danger">{save.error.message}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" disabled={save.isPending} onClick={onBack}>Volver</Button>
+          <Button disabled={!selection || options[selection].disabled || save.isPending || save.isSuccess}
+            onClick={() => {
+              if (selection === "CANCELED") onCancelMeeting();
+              else if (selection) save.mutate(selection);
+            }}>
+            {save.isPending ? "Guardando…" : selection === "CANCELED" ? "Continuar" : "Guardar estado"}
+          </Button>
+        </div>
+      </div>
+    </AdminFormModal>
   );
 }
 
@@ -536,6 +627,7 @@ function MeetingDetailModal({
   onOpenHref,
   onOpenExecutive,
   onEditZoom,
+  onStatusSaved,
   onCanceled,
   quickActions,
 }: {
@@ -544,9 +636,11 @@ function MeetingDetailModal({
   onOpenHref: (href: string) => void;
   onOpenExecutive: (executiveId: string) => void;
   onEditZoom: () => void;
+  onStatusSaved: (message: string) => void;
   onCanceled: (status?: ZoomEmailStatus) => void;
   quickActions: CalendarQuickAction[];
 }) {
+  const [changingStatus, setChangingStatus] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
 
@@ -562,6 +656,11 @@ function MeetingDetailModal({
 
   if (confirmCancel) {
     return <CancelZoomDialog event={event} onBack={() => setConfirmCancel(false)} onCanceled={onCanceled} />;
+  }
+
+  if (changingStatus && event.canManageZoom && event.zoomBookingId) {
+    return <MeetingStatusDialog event={event} onBack={() => setChangingStatus(false)}
+      onCancelMeeting={() => setConfirmCancel(true)} onSaved={onStatusSaved} />;
   }
 
   const channelLabel =
@@ -593,15 +692,20 @@ function MeetingDetailModal({
             <span role="status" className={joinClasses(
               "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold",
               event.meetingStatus === "REMINDER_SENT" ? "bg-amber-50 text-amber-900" :
-                event.clientConfirmedAt ? "bg-emerald-50 text-emerald-800" : "bg-slate-100",
+                event.clientConfirmedAt || event.manualConfirmedAt ? "bg-emerald-50 text-emerald-800" : "bg-slate-100",
             )}>
               <MeetingStatusIcon status={event.meetingStatus} />
               {event.clientConfirmedAt
                 ? `Confirmada por el cliente · ${formatEventTime(event.clientConfirmedAt)} h`
+                : event.manualConfirmedAt ? `Confirmada manualmente · ${formatEventTime(event.manualConfirmedAt)} h`
                 : STATUS_LABELS[event.meetingStatus]}
             </span>
           )}
           <ClientPipelineStatusBadge status={event.pipelineStatus ?? undefined} />
+          {event.zoomBookingId && event.canManageZoom && quickActions.some(a => "zoom" in a && a.zoom === "edit") && (
+            <Button size="sm" variant="ghost" className="border border-border sm:ml-auto"
+              onClick={() => setChangingStatus(true)}>Cambiar estado</Button>
+          )}
         </div>
 
         <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-x-4 gap-y-3">
@@ -665,7 +769,7 @@ function MeetingDetailModal({
                   {event.clientEmail}
                 </a>
               ) : (
-                <span className="text-muted">Sin correo</span>
+                <span className="text-muted">Sin correo registrado</span>
               )}
             </MeetingDetailField>
           </dl>
@@ -1092,10 +1196,11 @@ export function ExecutiveCalendarPanel({ onNotify }: {
 
   const eventsQuery = useExecutiveCalendarQuery(rangeKey);
   const [executive, setExecutive] = useState<CalendarExecutive | null>(null);
+  const [activity, setActivity] = useState<CalendarActivity | "">("");
   const [status, setStatus] = useState<CalendarMeetingStatus | "">("");
   const { visible: events, executives, selectedValue } = useMemo(
-    () => filterCalendarEvents(eventsQuery.data ?? [], executive, status),
-    [eventsQuery.data, executive, status],
+    () => filterCalendarEvents(eventsQuery.data ?? [], executive, status, activity),
+    [eventsQuery.data, executive, status, activity],
   );
   // The same client can have a new reservation. Follow the original booking
   // across calendar refreshes, keeping the editor's expected start unchanged.
@@ -1173,7 +1278,7 @@ export function ExecutiveCalendarPanel({ onNotify }: {
               })}
             </div>
             <h2 aria-live="polite" aria-atomic="true" title="Reuniones y llamados en hora de Chile"
-              className="text-sm font-bold text-primary-dark @min-[26rem]:text-base @min-[56rem]:whitespace-nowrap @min-[75rem]:text-sm @min-[80rem]:text-base @min-[86rem]:text-lg">
+              className="text-sm font-bold text-primary-dark @min-[26rem]:text-base @min-[56rem]:whitespace-nowrap @min-[75rem]:text-sm @min-[80rem]:text-base @min-[94rem]:text-lg">
               <span className="sr-only">Calendario en hora de Chile · </span>{periodTitle}
             </h2>
           </div>
@@ -1184,7 +1289,7 @@ export function ExecutiveCalendarPanel({ onNotify }: {
               <button key={option.value} type="button" role="tab" aria-selected={view === option.value}
                 onClick={() => setView(option.value)}
                 className={joinClasses(
-                  "h-10 rounded-md px-1 text-xs font-semibold transition @min-[19rem]:px-2 @min-[26rem]:text-sm @min-[56rem]:h-8 @min-[75rem]:px-1.5 @min-[86rem]:px-3",
+                  "h-10 rounded-md px-1 text-xs font-semibold transition @min-[19rem]:px-2 @min-[26rem]:text-sm @min-[56rem]:h-8 @min-[75rem]:px-1.5 @min-[94rem]:px-3",
                   view === option.value
                     ? "bg-primary text-primary-foreground shadow-sm"
                     : "text-foreground hover:bg-white",
@@ -1194,7 +1299,7 @@ export function ExecutiveCalendarPanel({ onNotify }: {
             ))}
           </div>
 
-          <div className="order-last grid w-full min-w-0 grid-cols-2 gap-2 @min-[56rem]:order-none @min-[56rem]:ml-auto @min-[56rem]:w-auto @min-[56rem]:max-w-[22rem] @min-[56rem]:flex-1">
+          <div className="order-last grid w-full min-w-0 grid-cols-2 gap-2 @min-[23rem]:grid-cols-3 @min-[56rem]:order-none @min-[56rem]:ml-auto @min-[56rem]:w-auto @min-[56rem]:max-w-[30rem] @min-[56rem]:flex-1">
             <select
               aria-label="Filtrar por ejecutivo"
               title={executive?.label ?? "Todos los ejecutivos"}
@@ -1219,15 +1324,27 @@ export function ExecutiveCalendarPanel({ onNotify }: {
                 <option key={value} value={value}>{value === "CONFIRMED" ? "Confirmada" : label}</option>
               ))}
             </select>
+            <select
+              aria-label="Filtrar por tipo de actividad"
+              title={activity ? ACTIVITY_LABELS[activity] : "Todas las actividades"}
+              className={joinClasses(calendarFilterStyle(Boolean(activity)), "col-span-2 @min-[23rem]:col-span-1")}
+              value={activity}
+              onChange={e => setActivity(e.target.value as CalendarActivity | "")}
+            >
+              <option value="">{activity ? "Todas las actividades" : "Actividad"}</option>
+              {Object.entries(ACTIVITY_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
           </div>
-          <div className="ml-auto hidden @min-[75rem]:block">
+          <div className="ml-auto hidden @min-[83rem]:block">
             <CalendarLegend />
           </div>
-          <details className="group ml-auto @min-[75rem]:hidden">
+          <details className="group ml-auto @min-[83rem]:hidden">
             <summary title="Leyenda del calendario" aria-label="Leyenda del calendario"
               className="flex size-11 cursor-pointer list-none items-center justify-center gap-1.5 rounded-lg text-sm font-semibold text-primary-dark hover:bg-surface-hover group-open:bg-sky-50 @min-[26rem]:w-auto @min-[26rem]:px-2 [&::-webkit-details-marker]:hidden">
               <IconInfo className="size-5" />
-              <span className="hidden @min-[26rem]:inline">Leyenda</span>
+              <span className="hidden @min-[26rem]:inline @min-[56rem]:hidden @min-[63rem]:inline">Leyenda</span>
             </summary>
             <div className="absolute right-0 top-full z-30 mt-2 w-full max-w-sm space-y-3 rounded-lg border border-border bg-white p-4 shadow-lg">
               <p className="text-sm font-semibold">Reuniones y llamados en hora de Chile</p>
@@ -1290,6 +1407,10 @@ export function ExecutiveCalendarPanel({ onNotify }: {
         onEditZoom={() => {
           setSelectedEvent(selectedEvent);
           setEditingZoom(true);
+        }}
+        onStatusSaved={(message) => {
+          setSelectedEvent(null);
+          onNotify(message, "success");
         }}
         onCanceled={(status) => {
           setSelectedEvent(null);

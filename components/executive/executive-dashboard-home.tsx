@@ -1,6 +1,7 @@
 "use client";
 import { formatReceptionDate } from "@/lib/client-quotation/reception-date";
 
+import { DailyMeetingsExport } from "./daily-meetings-export";
 import { Bell } from "lucide-react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { useMemo, useState } from "react";
@@ -1080,6 +1081,8 @@ export function ExecutiveDashboardHome({
           {gestionCards.filter(item => item.bucket === "newClients").map(renderAgendaCard)}
         </div>
       </section>
+
+      {isAdmin && <DailyMeetingsExport />}
 
       <AdminFormModal
         open={activeClientsOpen && showActiveClients}

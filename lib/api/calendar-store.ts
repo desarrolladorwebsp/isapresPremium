@@ -24,7 +24,7 @@ type CalendarClientRow = {
   calendlyTeam: string | null;
   zoomJoinUrl: string | null;
   calendlyBookings?: { id: string; calendlyTeam: CalendarCallEvent["calendlyTeam"]; startAt: Date; status: CalendlyBookingStatus }[];
-  zoomMeetings?: { id: string; createdAt: Date; reminderSentAt: Date | null; clientConfirmedAt: Date | null; scheduledById: string | null; scheduledByName: string | null; status: ZoomMeetingStatus; team: NonNullable<CalendarCallEvent["zoomTeam"]>; joinUrl: string | null; startsAt: Date }[];
+  zoomMeetings?: { id: string; createdAt: Date; reminderSentAt: Date | null; clientConfirmedAt: Date | null; manualConfirmedAt: Date | null; endsAt: Date; scheduledById: string | null; scheduledByName: string | null; status: ZoomMeetingStatus; team: NonNullable<CalendarCallEvent["zoomTeam"]>; joinUrl: string | null; startsAt: Date }[];
   assignedExecutiveId: string | null;
   trackingExecutiveId: string | null;
   assignedExecutive: {
@@ -37,6 +37,16 @@ type CalendarClientRow = {
     fullName: string;
   } | null;
 };
+
+export function scheduledMeetingStatus(
+  booked: boolean,
+  confirmationCallAt: Date | null,
+  zoom?: { clientConfirmedAt: Date | null; manualConfirmedAt: Date | null; reminderSentAt: Date | null },
+): NonNullable<CalendarCallEvent["meetingStatus"]> {
+  if (zoom?.clientConfirmedAt || zoom?.manualConfirmedAt) return "CONFIRMED";
+  if (zoom?.reminderSentAt) return "REMINDER_SENT";
+  return booked && !confirmationCallAt ? "CONFIRMED" : "PENDING";
+}
 
 function mapCallEvent(
   client: CalendarClientRow,
@@ -57,13 +67,9 @@ function mapCallEvent(
     booking.calendlyTeam === client.calendlyTeam,
   );
   // A booked slot or a completed phone task is not a response to the email.
-  let meetingStatus: CalendarCallEvent["meetingStatus"];
-  if (kind === "call") {
-    if (activeZoom?.clientConfirmedAt) meetingStatus = "CONFIRMED";
-    else if (activeZoom?.reminderSentAt) meetingStatus = "REMINDER_SENT";
-    else meetingStatus = booked && contactMethod !== "WHATSAPP" && !client.confirmationCallAt
-      ? "CONFIRMED" : "PENDING";
-  }
+  const meetingStatus = kind === "call"
+    ? scheduledMeetingStatus(Boolean(booked) && contactMethod !== "WHATSAPP", client.confirmationCallAt, activeZoom)
+    : undefined;
   const reminderLabel = client.reminderNote?.trim() || "Recordatorio";
   const title =
     kind === "confirmation"
@@ -91,6 +97,8 @@ function mapCallEvent(
     scheduledById: kind === "call" ? activeZoom?.scheduledById : undefined,
     scheduledByName: kind === "call" ? schedulerFromHistory(client.pipelineNotes, startsAt, activeZoom) : undefined,
     zoomBookingId: kind === "call" ? activeZoom?.id : undefined,
+    manualConfirmedAt: kind === "call" ? activeZoom?.manualConfirmedAt?.toISOString() : undefined,
+    zoomEndsAt: kind === "call" ? activeZoom?.endsAt.toISOString() : undefined,
     clientConfirmedAt: kind === "call" ? activeZoom?.clientConfirmedAt?.toISOString() : undefined,
     zoomTeam: kind === "reminder" ? null : activeZoom?.team ?? null,
     meetingStatus,
@@ -123,7 +131,7 @@ export async function readCalendarCallEvents(input: {
   const direct = isDirectZoomEnabled();
   const range = { gte: input.from, lt: input.to };
   const history = input.includeHistory;
-  const closedZoom = { startsAt: range, status: { in: ["CANCELED", "COMPLETED"] as ZoomMeetingStatus[] } };
+  const closedZoom = { startsAt: range, status: { in: ["CANCELED", "COMPLETED", "NO_SHOW"] as ZoomMeetingStatus[] } };
   const canceledBooking = { startAt: range, status: "CANCELED" as const };
   const clients = await prisma.user.findMany({
     where: {
@@ -172,7 +180,7 @@ export async function readCalendarCallEvents(input: {
       },
       ...(direct ? { zoomMeetings: {
         where: { OR: [{ status: "SCHEDULED" as const }, ...(history ? [closedZoom] : [])] },
-        select: { id: true, createdAt: true, reminderSentAt: true, clientConfirmedAt: true, scheduledById: true, scheduledByName: true, status: true, team: true, joinUrl: true, startsAt: true },
+        select: { id: true, createdAt: true, reminderSentAt: true, clientConfirmedAt: true, manualConfirmedAt: true, endsAt: true, scheduledById: true, scheduledByName: true, status: true, team: true, joinUrl: true, startsAt: true },
       } } : {}),
       assignedExecutiveId: true,
       trackingExecutiveId: true,
@@ -205,19 +213,19 @@ export async function readCalendarCallEvents(input: {
 
     // Closed bookings have their own slot and team. Never expose a newer meeting's link.
     if (history && assigned) {
-      const addClosed = (id: string, start: Date, status: "CANCELED" | "COMPLETED",
+      const addClosed = (id: string, start: Date, status: "CANCELED" | "COMPLETED" | "NO_SHOW",
         team: CalendarCallEvent["zoomTeam"], source: "zoom" | "calendly", scheduledByName: string | null = null,
         scheduledById: string | null = null) => {
         events.push({
           ...mapCallEvent(row, start, "call"),
           id: `${source}:${id}`, meetingStatus: status, title: `Zoom — ${row.fullName}`,
-          contactMethod: "ZOOM", zoomJoinUrl: null, zoomBookingId: null, clientConfirmedAt: null, scheduledById, scheduledByName,
+          contactMethod: "ZOOM", zoomJoinUrl: null, zoomBookingId: null, zoomEndsAt: undefined, manualConfirmedAt: null, clientConfirmedAt: null, scheduledById, scheduledByName,
           zoomTeam: source === "zoom" ? team : null,
           calendlyTeam: source === "calendly" ? team : null,
         });
       };
       for (const meeting of row.zoomMeetings ?? []) {
-        if (meeting.status === "CANCELED" || meeting.status === "COMPLETED") {
+        if (meeting.status === "CANCELED" || meeting.status === "COMPLETED" || meeting.status === "NO_SHOW") {
           addClosed(meeting.id, meeting.startsAt, meeting.status, meeting.team, "zoom",
             schedulerFromHistory(row.pipelineNotes, meeting.startsAt, meeting), meeting.scheduledById);
         }
