@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import {
   AdminFormModal,
   AdminPanel,
-  AdminPanelHeader,
   AdminRefreshButton,
 } from "@/components/admin/admin-data-table";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -32,11 +31,12 @@ import {
   type StaffClientGestionAction,
 } from "@/lib/staff/staff-sections";
 import { openStaffClient } from "@/lib/staff/staff-client-navigation";
-import { horizontalScrollRail, touchTarget, ui } from "@/lib/ui-tokens";
+import { ui } from "@/lib/ui-tokens";
 import { joinClasses } from "@/lib/utils";
-import { IconBell, IconClock, IconMail, IconPhone, IconUser, IconVideo, IconWhatsApp } from "./executive-icons";
+import { IconBell, IconClock, IconInfo, IconMail, IconPhone, IconUser, IconVideo, IconWhatsApp } from "./executive-icons";
 import type { CalendarCallEvent, CalendarMeetingStatus } from "@/types/calendar";
 import { CLIENT_CONTACT_METHOD_LABELS } from "@/types/client-pipeline";
+import { calendarExecutiveName, filterCalendarEvents, type CalendarExecutive } from "@/lib/executive/calendar-filters";
 import type { ExecutiveKind } from "@/types/staff-account";
 
 type CalendarQuickAction = {
@@ -199,42 +199,24 @@ function addYears(date: Date, amount: number): Date {
   return new Date(date.getFullYear() + amount, date.getMonth(), 1);
 }
 
+const shortMonth = new Intl.DateTimeFormat("es-CL", { month: "short" });
+const shortWeekday = new Intl.DateTimeFormat("es-CL", { weekday: "short" });
+
 function formatPeriodTitle(view: CalendarView, cursor: Date): string {
-  if (view === "month") {
-    const label = new Intl.DateTimeFormat("es-CL", {
-      month: "long",
-      year: "numeric",
-    }).format(cursor);
-    return label.charAt(0).toUpperCase() + label.slice(1);
-  }
-
-  if (view === "year") {
-    return String(cursor.getFullYear());
-  }
-
+  const year = cursor.getFullYear();
+  if (view === "year") return String(year);
+  if (view === "month") return `${capitalizeMonth(cursor)} ${year}`;
   if (view === "day") {
-    const formatted = new Intl.DateTimeFormat("es-CL", {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    }).format(cursor);
-    return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+    const weekday = shortWeekday.format(cursor);
+    return `${weekday.charAt(0).toUpperCase() + weekday.slice(1)}, ${cursor.getDate()} ${shortMonth.format(cursor)} ${year}`;
   }
 
-  const weekStart = startOfWeekMonday(cursor);
-  const weekEnd = addDays(weekStart, 6);
-  const startLabel = new Intl.DateTimeFormat("es-CL", {
-    day: "numeric",
-    month: "short",
-  }).format(weekStart);
-  const endLabel = new Intl.DateTimeFormat("es-CL", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(weekEnd);
-
-  return `Semana del ${startLabel} – ${endLabel}`;
+  const start = startOfWeekMonday(cursor);
+  const end = addDays(start, 6);
+  let from = String(start.getDate());
+  if (start.getMonth() !== end.getMonth()) from += " " + shortMonth.format(start);
+  if (start.getFullYear() !== end.getFullYear()) from += " " + start.getFullYear();
+  return `${from} – ${end.getDate()} ${shortMonth.format(end)} ${end.getFullYear()}`;
 }
 
 function capitalizeMonth(date: Date): string {
@@ -430,14 +412,33 @@ function MeetingStatusIcon({ status }: { status: CalendarMeetingStatus }) {
   );
 }
 
+function calendarFilterStyle(active: boolean) {
+  return joinClasses(
+    "h-11 w-full min-w-0 cursor-pointer truncate rounded-lg border px-2 text-xs font-medium focus-visible:outline-primary @min-[56rem]:h-9 @min-[90rem]:text-sm",
+    active ? "border-primary bg-sky-50 text-primary-dark" : "border-border bg-white text-foreground hover:border-primary/50",
+  );
+}
+
+function CalendarLegend() {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-foreground @min-[75rem]:flex-nowrap @min-[75rem]:gap-x-1.5 @min-[75rem]:text-[11px] @min-[86rem]:gap-x-2 @min-[86rem]:text-xs">
+      {(["REMINDER_SENT", "CONFIRMED", "CANCELED", "COMPLETED"] as const).map((status) => (
+        <span key={status} className="inline-flex items-center gap-1 whitespace-nowrap">
+          <MeetingStatusIcon status={status} />
+          {status === "CONFIRMED" ? "Confirmada" : STATUS_LABELS[status]}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function EventChip({ event, dense = false, onSelect }: {
   event: CalendarCallEvent;
   dense?: boolean;
   onSelect: (event: CalendarCallEvent) => void;
 }) {
   const time = formatEventTime(event.startsAt);
-  const executive = event.kind === "call" ? event.scheduledByName || "Autor sin registrar"
-    : event.assignedExecutiveName?.trim() || "Sin asignar";
+  const executive = calendarExecutiveName(event);
   const executiveLabel = event.kind === "call" ? "Agendado por" : "Ejecutivo";
   const status = event.meetingStatus;
   const label = [time, event.title, executiveLabel + ": " + executive, status && STATUS_LABELS[status],
@@ -1090,11 +1091,16 @@ export function ExecutiveCalendarPanel({ onNotify }: {
   );
 
   const eventsQuery = useExecutiveCalendarQuery(rangeKey);
-  const events = eventsQuery.data ?? [];
+  const [executive, setExecutive] = useState<CalendarExecutive | null>(null);
+  const [status, setStatus] = useState<CalendarMeetingStatus | "">("");
+  const { visible: events, executives, selectedValue } = useMemo(
+    () => filterCalendarEvents(eventsQuery.data ?? [], executive, status),
+    [eventsQuery.data, executive, status],
+  );
   // The same client can have a new reservation. Follow the original booking
   // across calendar refreshes, keeping the editor's expected start unchanged.
   const selectedEvent = selection?.zoomBookingId && !editingZoom
-    ? events.find(event => event.zoomBookingId === selection.zoomBookingId ||
+    ? eventsQuery.data?.find(event => event.zoomBookingId === selection.zoomBookingId ||
         event.id === `zoom:${selection.zoomBookingId}`) ?? null
     : selection;
 
@@ -1145,103 +1151,91 @@ export function ExecutiveCalendarPanel({ onNotify }: {
 
   return (
     <AdminPanel>
-      <AdminPanelHeader
-        title="Calendario"
-        description="Reuniones y llamados en hora de Chile. WhatsApp en verde, Zoom en azul. Haz clic en un evento para ver el detalle."
-        actions={
-          <AdminRefreshButton
-            loading={isFetching && !loading}
-            onClick={() => void eventsQuery.refetch()}
-          />
-        }
-      />
-
-      <div className={joinClasses(ui.surfaceCard, "space-y-4 p-3 sm:p-4")}>
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div
-            className={joinClasses(horizontalScrollRail, "flex gap-1")}
-            role="tablist"
-            aria-label="Vista del calendario"
-          >
-            {VIEW_OPTIONS.map((option) => {
-              const isActive = view === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => setView(option.value)}
-                  className={joinClasses(
-                    "shrink-0 rounded-lg px-3 py-2 text-sm font-semibold transition",
-                    touchTarget,
-                    isActive
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "bg-transparent text-foreground hover:bg-surface-hover",
-                  )}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
+      <div className={joinClasses(ui.surfaceCard, "@container space-y-3 p-3 sm:p-4")}>
+        <div role="group" aria-label="Herramientas del calendario"
+          className="relative flex flex-wrap items-center gap-2 @min-[56rem]:flex-nowrap @min-[80rem]:gap-3">
+          <div className="flex w-full items-center gap-2 @min-[45rem]:w-auto @min-[80rem]:gap-3">
+            <div className="inline-flex shrink-0 items-center divide-x divide-border overflow-hidden rounded-lg border border-border">
+              {([-1, 0, 1] as const).map((step) => {
+                const label = step === 0 ? "Ir a hoy" : step < 0 ? "Periodo anterior" : "Periodo siguiente";
+                return (
+                  <button key={step} type="button" aria-label={label} title={label}
+                    onClick={() => setCursor(current => step === 0 ? calendarCursor(new Date()) : shiftCursor(view, current, step))}
+                    className="inline-flex h-11 min-w-9 items-center justify-center px-2 text-sm font-semibold text-primary-dark transition hover:bg-surface-hover focus-visible:outline-offset-[-3px] @min-[56rem]:h-9">
+                    {step === 0 ? "Hoy" : (
+                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                        strokeLinecap="round" strokeLinejoin="round" className="size-4">
+                        <path d={step < 0 ? "M15 18l-6-6 6-6" : "M9 6l6 6-6 6"} />
+                      </svg>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <h2 aria-live="polite" aria-atomic="true" title="Reuniones y llamados en hora de Chile"
+              className="text-sm font-bold text-primary-dark @min-[26rem]:text-base @min-[56rem]:whitespace-nowrap @min-[75rem]:text-sm @min-[80rem]:text-base @min-[86rem]:text-lg">
+              <span className="sr-only">Calendario en hora de Chile · </span>{periodTitle}
+            </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              aria-label="Periodo anterior"
-              onClick={() => setCursor((current) => shiftCursor(view, current, -1))}
-            >
-              Anterior
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              aria-label="Ir a hoy"
-              onClick={() => setCursor(calendarCursor(new Date()))}
-            >
-              Hoy
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              aria-label="Periodo siguiente"
-              onClick={() => setCursor((current) => shiftCursor(view, current, 1))}
-            >
-              Siguiente
-            </Button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-lg font-bold text-primary-dark sm:text-xl">
-            {periodTitle}
-          </h3>
-          <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-sm bg-[#25D366]/70" />
-              WhatsApp
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-sm bg-sky-400" />
-              Zoom
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-sm bg-amber-400" />
-              Recordatorio
-            </span>
-            {(["REMINDER_SENT", "CONFIRMED", "CANCELED", "COMPLETED"] as const).map((status) => (
-              <span key={status} className="inline-flex items-center gap-1">
-                <MeetingStatusIcon status={status} />{STATUS_LABELS[status]}
-              </span>
+          <div role="tablist" aria-label="Vista del calendario"
+            className="flex items-center rounded-lg bg-slate-100 p-1 @min-[45rem]:ml-auto">
+            {VIEW_OPTIONS.map((option) => (
+              <button key={option.value} type="button" role="tab" aria-selected={view === option.value}
+                onClick={() => setView(option.value)}
+                className={joinClasses(
+                  "h-10 rounded-md px-1 text-xs font-semibold transition @min-[19rem]:px-2 @min-[26rem]:text-sm @min-[56rem]:h-8 @min-[75rem]:px-1.5 @min-[86rem]:px-3",
+                  view === option.value
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "text-foreground hover:bg-white",
+                )}>
+                {option.label}
+              </button>
             ))}
-            {isFetching && !loading ? <span>Actualizando…</span> : null}
-            {loading ? <span>Cargando eventos…</span> : null}
           </div>
+
+          <div className="order-last grid w-full min-w-0 grid-cols-2 gap-2 @min-[56rem]:order-none @min-[56rem]:ml-auto @min-[56rem]:w-auto @min-[56rem]:max-w-[22rem] @min-[56rem]:flex-1">
+            <select
+              aria-label="Filtrar por ejecutivo"
+              title={executive?.label ?? "Todos los ejecutivos"}
+              className={calendarFilterStyle(Boolean(executive))}
+              value={selectedValue}
+              onChange={e => setExecutive(executives.find(option => option.value === e.target.value) ?? null)}
+            >
+              <option value="">{executive ? "Todos los ejecutivos" : "Ejecutivo"}</option>
+              {executives.map(option => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Filtrar por estado de reunión"
+              title={status ? STATUS_LABELS[status] : "Todos los estados"}
+              className={calendarFilterStyle(Boolean(status))}
+              value={status}
+              onChange={e => setStatus(e.target.value as CalendarMeetingStatus | "")}
+            >
+              <option value="">{status ? "Todos los estados" : "Estado"}</option>
+              {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>{value === "CONFIRMED" ? "Confirmada" : label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="ml-auto hidden @min-[75rem]:block">
+            <CalendarLegend />
+          </div>
+          <details className="group ml-auto @min-[75rem]:hidden">
+            <summary title="Leyenda del calendario" aria-label="Leyenda del calendario"
+              className="flex size-11 cursor-pointer list-none items-center justify-center gap-1.5 rounded-lg text-sm font-semibold text-primary-dark hover:bg-surface-hover group-open:bg-sky-50 @min-[26rem]:w-auto @min-[26rem]:px-2 [&::-webkit-details-marker]:hidden">
+              <IconInfo className="size-5" />
+              <span className="hidden @min-[26rem]:inline">Leyenda</span>
+            </summary>
+            <div className="absolute right-0 top-full z-30 mt-2 w-full max-w-sm space-y-3 rounded-lg border border-border bg-white p-4 shadow-lg">
+              <p className="text-sm font-semibold">Reuniones y llamados en hora de Chile</p>
+              <CalendarLegend />
+            </div>
+          </details>
+          <AdminRefreshButton iconOnly loading={isFetching} onClick={() => void eventsQuery.refetch()} />
+          <span role="status" className="sr-only">{loading ? "Cargando eventos…" : isFetching ? "Actualizando…" : ""}</span>
         </div>
 
         {loadError ? (

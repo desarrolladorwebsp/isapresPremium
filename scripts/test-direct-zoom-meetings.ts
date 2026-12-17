@@ -196,7 +196,7 @@ async function main() {
     from: new Date(Date.now() - 86400_000), to: new Date(later.getTime() + 3600_000), executiveAccountId, includeHistory: true,
   });
   const calls = (await calendar()).filter((event) => event.kind === "call");
-  assert.ok(calls.every((event) => event.scheduledByName === admin.fullName && event.zoomBookingId));
+  assert.ok(calls.every((event) => event.scheduledById === admin.id && event.scheduledByName === admin.fullName && event.zoomBookingId));
   assert.ok(calls.every((event) => event.meetingStatus === "CONFIRMED"));
   assert.equal(calls.find((event) => event.clientId === firstId)?.assignedExecutiveName, admin.fullName);
   assert.deepEqual(calls.map((event) => event.zoomTeam).sort(), [...CALENDLY_TEAM_IDS].sort());
@@ -270,6 +270,7 @@ async function main() {
   assert.equal(completed?.meetingStatus, "COMPLETED");
   assert.equal(completed.zoomJoinUrl, null);
   assert.equal(completed.assignedExecutiveName, executive.fullName);
+  assert.equal(completed.scheduledById, admin.id);
   const own = await calendarWithHistory(executive.id);
   assert.ok(own.every((event) => event.clientId !== firstId));
   assert.ok(own.some((event) => event.id === completed.id));

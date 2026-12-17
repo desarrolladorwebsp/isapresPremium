@@ -13,6 +13,7 @@ export interface CalendarCallEvent {
   kind: "call" | "confirmation" | "reminder";
   meetingStatus?: CalendarMeetingStatus;
   clientConfirmedAt?: string | null;
+  scheduledById?: string | null;
   scheduledByName?: string | null;
   /** Id interno de la reserva activa, nunca el identificador externo de Zoom. */
   zoomBookingId?: string | null;

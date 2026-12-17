@@ -24,7 +24,7 @@ type CalendarClientRow = {
   calendlyTeam: string | null;
   zoomJoinUrl: string | null;
   calendlyBookings?: { id: string; calendlyTeam: CalendarCallEvent["calendlyTeam"]; startAt: Date; status: CalendlyBookingStatus }[];
-  zoomMeetings?: { id: string; createdAt: Date; reminderSentAt: Date | null; clientConfirmedAt: Date | null; scheduledByName: string | null; status: ZoomMeetingStatus; team: NonNullable<CalendarCallEvent["zoomTeam"]>; joinUrl: string | null; startsAt: Date }[];
+  zoomMeetings?: { id: string; createdAt: Date; reminderSentAt: Date | null; clientConfirmedAt: Date | null; scheduledById: string | null; scheduledByName: string | null; status: ZoomMeetingStatus; team: NonNullable<CalendarCallEvent["zoomTeam"]>; joinUrl: string | null; startsAt: Date }[];
   assignedExecutiveId: string | null;
   trackingExecutiveId: string | null;
   assignedExecutive: {
@@ -88,6 +88,7 @@ function mapCallEvent(
     reminderNote: kind === "reminder" ? client.reminderNote : null,
     calendlyTeam:
       (client.calendlyTeam as CalendarCallEvent["calendlyTeam"]) ?? null,
+    scheduledById: kind === "call" ? activeZoom?.scheduledById : undefined,
     scheduledByName: kind === "call" ? schedulerFromHistory(client.pipelineNotes, startsAt, activeZoom) : undefined,
     zoomBookingId: kind === "call" ? activeZoom?.id : undefined,
     clientConfirmedAt: kind === "call" ? activeZoom?.clientConfirmedAt?.toISOString() : undefined,
@@ -171,7 +172,7 @@ export async function readCalendarCallEvents(input: {
       },
       ...(direct ? { zoomMeetings: {
         where: { OR: [{ status: "SCHEDULED" as const }, ...(history ? [closedZoom] : [])] },
-        select: { id: true, createdAt: true, reminderSentAt: true, clientConfirmedAt: true, scheduledByName: true, status: true, team: true, joinUrl: true, startsAt: true },
+        select: { id: true, createdAt: true, reminderSentAt: true, clientConfirmedAt: true, scheduledById: true, scheduledByName: true, status: true, team: true, joinUrl: true, startsAt: true },
       } } : {}),
       assignedExecutiveId: true,
       trackingExecutiveId: true,
@@ -205,11 +206,12 @@ export async function readCalendarCallEvents(input: {
     // Closed bookings have their own slot and team. Never expose a newer meeting's link.
     if (history && assigned) {
       const addClosed = (id: string, start: Date, status: "CANCELED" | "COMPLETED",
-        team: CalendarCallEvent["zoomTeam"], source: "zoom" | "calendly", scheduledByName: string | null = null) => {
+        team: CalendarCallEvent["zoomTeam"], source: "zoom" | "calendly", scheduledByName: string | null = null,
+        scheduledById: string | null = null) => {
         events.push({
           ...mapCallEvent(row, start, "call"),
           id: `${source}:${id}`, meetingStatus: status, title: `Zoom — ${row.fullName}`,
-          contactMethod: "ZOOM", zoomJoinUrl: null, zoomBookingId: null, clientConfirmedAt: null, scheduledByName,
+          contactMethod: "ZOOM", zoomJoinUrl: null, zoomBookingId: null, clientConfirmedAt: null, scheduledById, scheduledByName,
           zoomTeam: source === "zoom" ? team : null,
           calendlyTeam: source === "calendly" ? team : null,
         });
@@ -217,7 +219,7 @@ export async function readCalendarCallEvents(input: {
       for (const meeting of row.zoomMeetings ?? []) {
         if (meeting.status === "CANCELED" || meeting.status === "COMPLETED") {
           addClosed(meeting.id, meeting.startsAt, meeting.status, meeting.team, "zoom",
-            schedulerFromHistory(row.pipelineNotes, meeting.startsAt, meeting));
+            schedulerFromHistory(row.pipelineNotes, meeting.startsAt, meeting), meeting.scheduledById);
         }
       }
       for (const booking of row.calendlyBookings ?? []) {
