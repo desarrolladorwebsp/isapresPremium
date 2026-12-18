@@ -1,10 +1,28 @@
 import { ApiError } from "@/lib/api/api-error";
+import { isExplicitProductionEnvironment } from "@/lib/db/resolve-database-env.mjs";
 import { ZOOM_MEETING_DURATION_MINUTES } from "./schedule";
 import type { ZoomAccount } from "./config";
 
 const ZOOM_API = "https://api.zoom.us/v2";
 const ZOOM_TOKEN = "https://zoom.us/oauth/token";
 const ZOOM_REQUEST_TIMEOUT_MS = 8000;
+
+export const ZOOM_EARLY_JOIN_MS = 5 * 60_000;
+export const earlyJoinEnabled = () =>
+  process.env.VERCEL_ENV === "production" ||
+  (process.env.NODE_ENV !== "production" && process.env.APP_ENV === "development" && !isExplicitProductionEnvironment());
+
+// Some Basic accounts silently replace jbh_time=5 with 0 (any time).
+// Keep the meeting locked until the CRM reaches the actual opening time.
+function accessSettings(open: boolean) {
+  return open
+    ? { join_before_host: true, jbh_time: 5, waiting_room: false }
+    : { join_before_host: false, waiting_room: true };
+}
+
+function canOpenNow(start: Date) {
+  return earlyJoinEnabled() && Date.now() >= +start - ZOOM_EARLY_JOIN_MS;
+}
 
 // Zoom can interpret fractional seconds as local host time instead of UTC.
 function zoomSchedule(startsAt: Date) {
@@ -123,14 +141,33 @@ export function createZoomApi(account: ZoomAccount, request = fetch) {
         type: 2,
         ...zoomSchedule(startsAt),
         duration: ZOOM_MEETING_DURATION_MINUTES,
-        settings: { use_pmi: false, join_before_host: false, waiting_room: true },
+        ...(earlyJoinEnabled() && { default_password: true }),
+        settings: { use_pmi: false, ...accessSettings(canOpenNow(startsAt)) },
       }));
     },
     async read(id: string) {
       return parseMeeting(await meetingRequest(meetingPath(id), "GET"));
     },
     async update(id: string, startsAt: Date) {
-      await meetingRequest(meetingPath(id), "PATCH", { ...zoomSchedule(startsAt), duration: ZOOM_MEETING_DURATION_MINUTES });
+      await meetingRequest(meetingPath(id), "PATCH", {
+        ...zoomSchedule(startsAt), duration: ZOOM_MEETING_DURATION_MINUTES,
+        ...(earlyJoinEnabled() && { settings: accessSettings(canOpenNow(startsAt)) }),
+      });
+    },
+    async setMeetingAccess(id: string, reference: string, startsAt: Date, joinUrl: string, open: boolean) {
+      if (!earlyJoinEnabled()) throw new Error("Acceso anticipado desactivado en este entorno.");
+      const detail = await meetingRequest(meetingPath(id), "GET");
+      const current = parseMeeting(detail);
+      if (current.id !== id || detail.agenda !== `Referencia CRM ${reference}` ||
+          (open && (current.joinUrl !== joinUrl || +current.startsAt !== +startsAt || !new URL(joinUrl).searchParams.get("pwd")))) {
+        throw new Error("No se pudo validar la reserva de Zoom.");
+      }
+      await meetingRequest(meetingPath(id), "PATCH", { settings: accessSettings(open) });
+      const saved = await meetingRequest(meetingPath(id), "GET");
+      const settings = saved.settings as Record<string, unknown> | undefined;
+      if (settings?.join_before_host !== open || settings.waiting_room !== !open) {
+        throw new Error("Zoom no confirmó el acceso de la reunión.");
+      }
     },
     async cancel(id: string) {
       await meetingRequest(meetingPath(id), "DELETE");

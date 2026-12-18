@@ -7,7 +7,7 @@ import { canUseZoomExecutiveWorkflow } from "@/lib/auth/staff-role";
 import { CALENDLY_TEAM_LABELS } from "@/lib/calendly/labels";
 import { appendPipelineNoteLine } from "@/lib/client-pipeline/note-stamp";
 import { canEditClientDataAsExecutive, canViewClientAsExecutive, computeConfirmationCallAt } from "@/lib/client-pipeline/tracking";
-import { createZoomApi, type RemoteZoomMeeting, ZoomApiError } from "./client";
+import { createZoomApi, earlyJoinEnabled, type RemoteZoomMeeting, ZOOM_EARLY_JOIN_MS, ZoomApiError } from "./client";
 import { meetingNotificationAddress } from "./notification-address";
 import { endOfMeeting } from "./schedule";
 import { getZoomAccount, type ZoomTeam } from "./config";
@@ -143,6 +143,15 @@ function assertCanSchedule(client: User) {
   }
 }
 
+// Only enroll bookings created or rescheduled here, never other meetings on the shared host.
+export const ZOOM_ACCESS_PREFIX = process.env.VERCEL_ENV === "production" ? "zoom:access:" : "zoom:dev-access:";
+async function scheduleZoomAccess(db: Db, meeting: ZoomMeeting) {
+  if (!earlyJoinEnabled()) return;
+  const key = ZOOM_ACCESS_PREFIX + meeting.id;
+  const value = new Date(+meeting.startsAt - ZOOM_EARLY_JOIN_MS).toISOString();
+  await db.appMeta.upsert({ where: { key }, create: { key, value }, update: { value } });
+}
+
 async function finishCreation(meeting: ZoomMeeting, remote: RemoteZoomMeeting, actor: ZoomActor, options: { redirect?: Redirect; note?: string }) {
   const result = await prisma.$transaction(async (db) => {
     await lockZoom(db, `client:${meeting.clientId}`);
@@ -166,6 +175,7 @@ async function finishCreation(meeting: ZoomMeeting, remote: RemoteZoomMeeting, a
         startsAt: remote.startsAt, endsAt: remote.endsAt,
       },
     });
+    await scheduleZoomAccess(db, updatedMeeting);
     return { meeting: publicZoomMeeting(updatedMeeting), client: mapDbClientRecord(updatedClient), redirected: Boolean(options.redirect), newlyCreated: true };
   });
   const emailStatus = result.newlyCreated
@@ -377,6 +387,7 @@ export async function changeDirectZoomMeeting(input: {
 
     if (canceled) {
       await db.zoomMeeting.update({ where: { id: meeting.id }, data: { status: "CANCELED" } });
+      if (earlyJoinEnabled()) await db.appMeta.deleteMany({ where: { key: ZOOM_ACCESS_PREFIX + meeting.id } });
       const updatedClient = await db.user.update({
         where: { id: client.id, updatedAt: client.updatedAt },
         data: {
@@ -408,6 +419,7 @@ export async function changeDirectZoomMeeting(input: {
         reminderVersion: { increment: 1 }, reminderSentAt: null, clientConfirmedAt: null, manualConfirmedAt: null,
       }),
     } });
+    if (input.startsAt) await scheduleZoomAccess(db, updatedMeeting);
     const updatedClient = isProjected ? await db.user.update({
       where: { id: client.id, updatedAt: client.updatedAt },
       data: meetingAgenda(client, meeting, remote, input.actor, input.note),

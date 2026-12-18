@@ -18,10 +18,20 @@ import { createSessionToken } from "@/lib/auth/jwt";
 import { CALENDLY_TEAM_IDS } from "@/lib/calendly/labels";
 import { resolveDatabaseTargets } from "@/lib/db/resolve-database-env.mjs";
 import { prisma } from "@/lib/prisma";
+import { syncZoomAccess } from "@/lib/zoom/access";
+import { GET as accessCron } from "@/app/api/cron/zoom-access/route";
 import type { ZoomMeetingOptions, ZoomMeetingRecord } from "@/types/zoom-meeting";
 import type { UserRecord } from "@/types/user";
 
-type FixtureMeeting = { id: number; start_time: string; duration: number; join_url: string; agenda: string };
+type FixtureMeeting = {
+  id: number; start_time: string; duration: number; join_url: string; agenda: string;
+  settings: { join_before_host: boolean; waiting_room: boolean; jbh_time: number };
+};
+function expectedAccess(open: boolean) {
+  return open
+    ? { join_before_host: true, jbh_time: 5, waiting_room: false }
+    : { join_before_host: false, waiting_room: true };
+}
 const hosted = new Map<string, Map<number, FixtureMeeting>>();
 let providerCreates = 0;
 let loseCreationResponse = false;
@@ -67,11 +77,12 @@ function fakeZoom(input: RequestInfo | URL, init?: RequestInit): Promise<Respons
     assert.equal(init?.method, "POST");
     const start_time = scheduledTime(init);
     const { duration, agenda, settings } = JSON.parse(String(init.body));
-    assert.equal(settings.use_pmi, false);
-    assert.equal(settings.waiting_room, true);
+    assert.equal(JSON.parse(String(init.body)).default_password, true);
+    assert.deepEqual(settings, { use_pmi: false, ...expectedAccess(Date.parse(start_time) <= Date.now() + 300000) });
     assert.equal(duration, 30);
     const id = 22345678900 + ++providerCreates;
-    const meeting = { id, start_time, duration, agenda, join_url: `https://zoom.us/j/${id}` };
+    const meeting = { id, start_time, duration, agenda, join_url: `https://zoom.us/j/${id}?pwd=test`,
+      settings: { ...settings, jbh_time: 0 } };
     meetings.set(id, meeting);
     if (loseCreationResponse) {
       loseCreationResponse = false;
@@ -83,8 +94,15 @@ function fakeZoom(input: RequestInfo | URL, init?: RequestInit): Promise<Respons
   const meeting = meetings.get(id);
   if (!meeting) return Promise.resolve(Response.json({ code: 3001 }, { status: 404 }));
   if (init?.method === "PATCH") {
-    assert.equal(JSON.parse(String(init.body)).duration, 30);
-    if (!keepPreviousTime) meeting.start_time = scheduledTime(init);
+    const body = JSON.parse(String(init.body));
+    if (body.start_time) {
+      assert.equal(body.duration, 30);
+      assert.deepEqual(body.settings, expectedAccess(Date.parse(body.start_time) <= Date.now() + 300000));
+      if (!keepPreviousTime) meeting.start_time = scheduledTime(init);
+    } else {
+      assert.deepEqual(body.settings, expectedAccess(body.settings.join_before_host));
+    }
+    Object.assign(meeting.settings, body.settings, { jbh_time: 0 });
     return Promise.resolve(new Response(null, { status: 204 }));
   }
   if (init?.method === "DELETE") {
@@ -98,6 +116,7 @@ async function main() {
   const target = resolveDatabaseTargets();
   const url = new URL(target.pooled);
   assert.equal(target.useProd, false);
+  process.env.APP_ENV = "development";
   assert.match(url.searchParams.get("schema") ?? "", /^qa_zoom_[a-z0-9]+$/);
   process.env.AUTH_SECRET = randomBytes(32).toString("hex");
   process.env.ZOOM_DIRECT_ENABLED = "true";
@@ -168,6 +187,33 @@ async function main() {
   assert.deepEqual(scheduled.map(({ meeting }) => meeting.team), CALENDLY_TEAM_IDS);
   assert.ok(scheduled.every(({ meeting, client }) => meeting.startsAt === startsAt.toISOString() && client.reminderAt === reminder.toISOString()));
   const [first, second, third] = scheduled;
+  process.env.CRON_SECRET = randomBytes(32).toString("hex");
+  const accessUrl = "http://localhost/api/cron/zoom-access";
+  assert.equal((await accessCron(new Request(accessUrl))).status, 401);
+  const accessResponse = await accessCron(new Request(accessUrl, {
+    headers: { Authorization: "Bearer " + process.env.CRON_SECRET },
+  }));
+  assert.deepEqual(await accessResponse.json(), { opened: 0, closed: 0, failed: 0 });
+  const checkAccess = (open: boolean) => {
+    for (const meetings of hosted.values()) {
+      assert.equal(meetings.size, 1);
+      const [meeting] = meetings.values();
+      assert.equal(meeting.settings.join_before_host, open);
+      assert.equal(meeting.settings.waiting_room, !open);
+    }
+  };
+  const accessAt = (offset: number) => syncZoomAccess(() => new Date(+startsAt + offset));
+  assert.deepEqual(await accessAt(-300001), { opened: 0, closed: 0, failed: 0 });
+  checkAccess(false);
+  providerOffline = true;
+  assert.deepEqual(await accessAt(-300000), { opened: 0, closed: 0, failed: 3 });
+  providerOffline = false;
+  checkAccess(false);
+  assert.deepEqual(await accessAt(-300000), { opened: 3, closed: 0, failed: 0 });
+  checkAccess(true);
+  assert.equal((await accessAt(-1000)).opened, 0);
+  assert.deepEqual(await accessAt(30 * 60000), { opened: 0, closed: 3, failed: 0 });
+  checkAccess(false);
   function checkKpis(clients: UserRecord[], count: number) {
     const stats = countExecutiveAgendaStats({ clients, executiveId: null, isAdmin: true });
     const reports = buildAdminReports({ clients, period: { kind: "range",

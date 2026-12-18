@@ -4,7 +4,26 @@ export async function startZoomSync() {
   const { resolveDatabaseTargets, isSameDatabase } = await import("@/lib/db/resolve-database-env.mjs");
   const target = resolveDatabaseTargets();
   if (target.useProd || !target.pooled || isSameDatabase(target.pooled, process.env.DATABASE_URL_PROD)) return;
-  const dev = globalThis as typeof globalThis & { zoomSyncTimer?: NodeJS.Timeout; zoomReminderTimer?: NodeJS.Timeout };
+  const dev = globalThis as typeof globalThis & {
+    zoomSyncTimer?: NodeJS.Timeout; zoomReminderTimer?: NodeJS.Timeout; zoomAccessTimer?: NodeJS.Timeout;
+  };
+  if (!dev.zoomAccessTimer) {
+    const { syncZoomAccess } = await import("./access");
+    const tick = async () => {
+      try {
+        const { failed } = await syncZoomAccess();
+        if (failed) console.warn("Accesos Zoom por reintentar", failed);
+      } catch {
+        console.warn("No se pudo revisar el acceso anticipado a Zoom.");
+      } finally {
+        // Appointments have minute precision. Align to the next minute instead of server uptime.
+        dev.zoomAccessTimer = setTimeout(tick, 60_000 - Date.now() % 60_000);
+        dev.zoomAccessTimer.unref();
+      }
+    };
+    dev.zoomAccessTimer = setTimeout(tick, 0);
+    dev.zoomAccessTimer.unref();
+  }
   if (!dev.zoomReminderTimer) {
     const { sendDueZoomReminders } = await import("./reminders");
     let busy = false;
