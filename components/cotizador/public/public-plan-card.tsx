@@ -1,5 +1,7 @@
 "use client";
 
+import { trackJourney } from "@/lib/analytics/journey-client";
+
 import { useMemo, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { CoverageColumnCompact } from "@/components/plan-card/coverage-column-compact";
@@ -325,7 +327,7 @@ export function PublicPlanCard({
           label="PDF"
           icon={<FileIcon />}
           variant="secondary"
-          onClick={() => setPdfModalOpen(true)}
+          onClick={() => { trackJourney("PlanPdfView"); setPdfModalOpen(true); }}
           title={
             hasPdf
               ? "Ver contrato PDF del plan"

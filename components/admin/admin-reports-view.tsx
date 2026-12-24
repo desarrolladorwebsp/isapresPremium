@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Calendar } from "lucide-react";
+import { WebsiteJourneyReport } from "@/components/admin/website-journey-report";
 import {
   AdminFormModal,
   AdminPanel,
@@ -363,6 +364,8 @@ export function AdminReportsView() {
           />
         }
       />
+
+      <WebsiteJourneyReport />
 
       <div className="grid gap-3 rounded-2xl border border-border/80 bg-white p-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <fieldset className="space-y-2">

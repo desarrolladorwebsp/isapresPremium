@@ -117,6 +117,7 @@ export const privacyPolicySections = [
     title: "Cookies y tecnologías similares",
     paragraphs: [
       "Utilizamos cookies y tecnologías similares para recordar preferencias, medir audiencia y mejorar el funcionamiento del sitio. Puede configurar su navegador para bloquear o eliminar cookies; algunas funciones del cotizador podrían verse limitadas.",
+      "La medición opcional del recorrido utiliza un identificador aleatorio de sesión y registra categorías de página, eventos y conversiones, sin contenido de los formularios. Puedes aceptar o rechazar desde Privacidad y medición. Si se habilita Meta Pixel en páginas autorizadas, requiere consentimiento publicitario independiente.",
     ],
   },
   {

@@ -245,7 +245,8 @@ export function ModalRequestForm({
   if (variant === "card") {
     return (
       <form
-        onSubmit={onSubmit}
+        data-journey-form="quote"
+      onSubmit={onSubmit}
         noValidate
         className={joinClasses(
           safeWidth,
@@ -260,6 +261,7 @@ export function ModalRequestForm({
 
   return (
     <form
+      data-journey-form="quote"
       onSubmit={onSubmit}
       noValidate
       className={joinClasses(safeWidth, "space-y-5")}

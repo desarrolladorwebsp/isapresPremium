@@ -74,6 +74,7 @@ import type { DashboardFiltersState, HealthPlanSummary } from "@/domain";
 import type { HealthPlan } from "@/types/plan";
 import type { PartnerEntityPublic } from "@/types/partner-entity";
 import { ContractPlanModal } from "./contract-plan-modal";
+import { trackJourney } from "@/lib/analytics/journey-client";
 import {
   CompanyAgreementProvider,
   useCompanyAgreementContext,
@@ -360,6 +361,7 @@ function PublicCotizadorViewInner({ embedMode }: { embedMode: boolean }) {
 
   const handleFiltersChange = useCallback(
     (next: DashboardFiltersState) => {
+      trackJourney("FilterApplied");
       dashboard.handleDashboardFiltersChange(
         isEmbedded ? withoutEmbedWidgetFilters(next) : next,
       );
@@ -838,6 +840,7 @@ function PublicCotizadorViewInner({ embedMode }: { embedMode: boolean }) {
   );
 
   function handleCalculate() {
+    trackJourney("Search");
     if (isEmbedded) {
       redirectEmbedToFullCotizador();
       return;

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { Analytics } from "@vercel/analytics/next";
+import { WebsiteJourney } from "@/components/analytics/website-journey";
 import { EMBED_DOCUMENT_HEADER } from "@/lib/embed/is-embed-request";
 import { createRootMetadata } from "@/constants/seo";
 import "./globals.css";
@@ -41,6 +42,7 @@ export default async function RootLayout({
       >
         {children}
         <Analytics />
+        {isEmbedDocument ? null : <WebsiteJourney />}
       </body>
     </html>
   );

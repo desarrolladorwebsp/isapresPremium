@@ -21,6 +21,7 @@ const REQUIRED_DELEGATES = [
   "appMeta",
   "sendpulseBotLine",
   "sendpulseWebhookEvent",
+  "websiteJourneyEvent",
 ] as const;
 
 const globalForPrisma = globalThis as unknown as {

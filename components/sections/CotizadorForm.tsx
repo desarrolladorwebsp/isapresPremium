@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { journeyRequestHeaders, trackJourney } from "@/lib/analytics/journey-client";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   CARGAS_MEDICAS_OPTIONS,
@@ -168,6 +169,8 @@ export function CotizadorForm() {
   const handleNext = () => {
     if (currentStep === 1 && !validateStep(1)) return;
     if (currentStep === 2 && !validateStep(2)) return;
+    if (currentStep === 1) trackJourney("FormStep1Completed", "home");
+    if (currentStep === 2) trackJourney("FormStep2Completed", "home");
     setCurrentStep((prev) => Math.min(prev + 1, 4));
   };
 
@@ -181,6 +184,7 @@ export function CotizadorForm() {
     if (!validateStep(3)) return;
     if (isSubmitting) return;
 
+    trackJourney("FormSubmitted", "home");
     setIsSubmitting(true);
     setSubmitError(null);
     setSubmitSuccessHint(null);
@@ -188,7 +192,7 @@ export function CotizadorForm() {
     try {
       const response = await fetch("/api/leads", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...journeyRequestHeaders() },
         body: JSON.stringify({ ...formData, _hp: honeypot }),
       });
 
@@ -303,7 +307,7 @@ export function CotizadorForm() {
 
       <div className="flex min-h-[320px] flex-1 flex-col lg:justify-between">
         {currentStep < 4 ? (
-          <form className="space-y-4" onSubmit={handleFormSubmit} noValidate>
+          <form data-journey-form="home" className="space-y-4" onSubmit={handleFormSubmit} noValidate>
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -left-[10000px] h-0 w-0 overflow-hidden opacity-0"

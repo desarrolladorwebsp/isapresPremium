@@ -24,6 +24,7 @@ El tenant es de **marca**, no de datos. Isapres, planes, clínicas, coberturas y
 | Fichas públicas de isapres | `app/isapres/[slug]/`, `lib/isapre-pages/` |
 | Reseñas públicas | `GET /api/reviews/public`, modelo `PlanReview` |
 | SEO / JSON-LD | `lib/seo/` |
+| Medición del recorrido web con consentimiento y leads confirmados por servidor | `lib/analytics/`, `components/analytics/website-journey.tsx`, `/api/journey`, `/api/admin/journey`, Equipo → Reportes → Analítica web. El píxel Meta está desactivado hasta configurar ID y rutas aprobadas. No envía eventos de formularios a Meta. |
 
 ## Cotizador público y widget
 

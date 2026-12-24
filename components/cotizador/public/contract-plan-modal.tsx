@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { journeyRequestHeaders, trackJourney } from "@/lib/analytics/journey-client";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { IsapreLogo } from "@/components/plan-card/isapre-logo";
@@ -167,6 +168,10 @@ export function ContractPlanModal({
   const [acceptPrivacy, setAcceptPrivacy] = useState(false);
 
   useEffect(() => {
+    if (open) trackJourney("PlanRequestOpened", "quote");
+  }, [open]);
+
+  useEffect(() => {
     if (!open) {
       setActiveTab("overview");
       setSubmitted(false);
@@ -314,12 +319,13 @@ export function ContractPlanModal({
     }
 
     setValidationErrors([]);
+    trackJourney("FormSubmitted", "quote");
     setSubmitting(true);
 
     try {
       const response = await fetch("/api/quotes", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...journeyRequestHeaders() },
         body: JSON.stringify({
           planCode: summary.unique_code,
           fullName: name.trim(),

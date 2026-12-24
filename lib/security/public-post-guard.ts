@@ -9,6 +9,7 @@ const MAX_PUBLIC_POST_BYTES = 48_000;
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 
 const PUBLIC_POST_PROFILES = {
+  journey: { limit: 120, label: "eventos de medición" },
   quote: { limit: 15, label: "cotizaciones" },
   "cotizacion-notify": { limit: 20, label: "notificaciones" },
   "company-agreement": { limit: 10, label: "consultas de convenio" },

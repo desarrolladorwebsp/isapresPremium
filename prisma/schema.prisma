@@ -768,3 +768,18 @@ model SendpulseWebhookEvent {
   @@index([contactId, triggerKey, createdAt])
   @@map("sendpulse_webhook_events")
 }
+
+// Website funnel events: pseudonymous session IDs and controlled event labels.
+model WebsiteJourneyEvent {
+  id        String   @id
+  sessionId String   @map("session_id")
+  event     String
+  page      String
+  form      String?
+  source    String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([sessionId, createdAt])
+  @@map("website_journey_events")
+}

@@ -474,3 +474,17 @@ CREATE TABLE IF NOT EXISTS "sendpulse_client_imports" (
 );
 CREATE INDEX IF NOT EXISTS "sendpulse_client_imports_source_bot_account_id_idx" ON "sendpulse_client_imports"("source_bot_account_id");
 CREATE INDEX IF NOT EXISTS "sendpulse_client_imports_source_batch_idx" ON "sendpulse_client_imports"("source_batch");
+
+-- Medición web: esquema aditivo para despliegues con migraciones históricas pendientes.
+CREATE TABLE IF NOT EXISTS "website_journey_events" (
+    "id" TEXT NOT NULL,
+    "session_id" TEXT NOT NULL,
+    "event" TEXT NOT NULL,
+    "page" TEXT NOT NULL,
+    "form" TEXT,
+    "source" TEXT,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "website_journey_events_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX IF NOT EXISTS "website_journey_events_created_at_idx" ON "website_journey_events"("created_at");
+CREATE INDEX IF NOT EXISTS "website_journey_events_session_id_created_at_idx" ON "website_journey_events"("session_id", "created_at");

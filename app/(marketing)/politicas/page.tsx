@@ -22,7 +22,11 @@ const SECTIONS = [
     body: "Puedes solicitar en cualquier momento el acceso, rectificación, actualización o eliminación de tus datos personales, escribiéndonos directamente a nuestro correo de contacto.",
   },
   {
-    title: "5. Cambios a esta política",
+    title: "5. Medición del recorrido web",
+    body: "Con tu autorización opcional registramos las páginas públicas visitadas, eventos del recorrido y la confirmación de solicitudes mediante un identificador aleatorio de sesión. No registramos el contenido de los formularios en esta medición. Puedes aceptar o rechazar la medición y cambiar tu decisión desde Privacidad y medición. Si se habilita Meta Pixel, su uso se limita a las páginas autorizadas y requiere aceptar publicidad por separado.",
+  },
+  {
+    title: "6. Cambios a esta política",
     body: "Esta política puede actualizarse periódicamente para reflejar mejoras en nuestros procesos o cambios normativos. Te recomendamos revisar esta página de tanto en tanto.",
   },
 ] as const;

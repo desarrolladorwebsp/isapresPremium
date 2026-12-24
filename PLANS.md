@@ -51,6 +51,8 @@ También cerrado: no mover el código a `src/` ni reescribir `lib/plan-final-pri
 
 ## Abierto
 
+- Analítica web: validar recepción de los eventos publicitarios habilitados y revisar las restricciones de Meta antes de activar conversiones adicionales. Los formularios se miden en el sistema propio.
+
 No hay una fase de producto en curso. El siguiente trabajo lo define el usuario.
 
 ## Huecos conocidos (no implementar salvo pedido)
