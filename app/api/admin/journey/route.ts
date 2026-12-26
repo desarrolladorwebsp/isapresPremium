@@ -1,3 +1,4 @@
+import { dailyTotals } from "@/lib/analytics/journey-counts";
 import { requireAdminSession } from "@/lib/auth/require-auth";
 import { apiErrorResponse } from "@/lib/api/api-error";
 import { funnelQuery, type FunnelRow } from "@/lib/analytics/journey-funnel";
@@ -12,6 +13,7 @@ export async function GET(request: Request) {
     }
     const now = new Date();
     const since = new Date(now.getTime() - days * 86400000);
+    const totals = await prisma.$queryRaw<{ event: string; total: number }[]>(dailyTotals(days));
     const events = await prisma.$queryRaw<
       { event: string; page: string; form: string | null; events: number; sessions: number }[]
     >`
@@ -39,7 +41,7 @@ export async function GET(request: Request) {
     `;
     const sessions = sources.reduce((sum, row) => sum + row.sessions, 0);
     const convertedSessions = sources.reduce((sum, row) => sum + row.convertedSessions, 0);
-    return Response.json({ since, days, sessions, convertedSessions, events, sources, funnel }, {
+    return Response.json({ since, days, totals, sessions, convertedSessions, events, sources, funnel }, {
       headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {

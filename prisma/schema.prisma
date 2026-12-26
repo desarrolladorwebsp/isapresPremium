@@ -783,3 +783,13 @@ model WebsiteJourneyEvent {
   @@index([sessionId, createdAt])
   @@map("website_journey_events")
 }
+
+model WebsiteDailyCount {
+  day   DateTime @db.Date
+  page  String
+  event String
+  total BigInt   @default(0)
+
+  @@id([day, page, event])
+  @@map("website_daily_counts")
+}

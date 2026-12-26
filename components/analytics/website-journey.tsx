@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
+import { ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { getJourneyPage } from "@/lib/analytics/journey";
 import {
-  readJourneyConsent, trackJourney, writeJourneyConsent, type ConsentChoice,
+  countJourney, trackSession, readJourneyConsent, trackJourney, writeJourneyConsent, type ConsentChoice,
 } from "@/lib/analytics/journey-client";
 import {
   metaPixelAvailable, metaPixelIsActive, startMetaPixel, stopMetaPixel, isMetaDocumentCurrent, trackMetaAction,
@@ -35,7 +36,26 @@ export function WebsiteJourney() {
   const page = getJourneyPage(pathname ?? "");
   const choice = useSyncExternalStore(subscribeConsent, consentSnapshot, serverConsentSnapshot);
   const ready = choice !== "pending" && choice !== "unavailable";
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState<boolean | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const visible = ready && !!page && (settings ?? !choice);
+  const counted = useRef<string | null>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!visible || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [visible]);
+
+  useEffect(() => {
+    if (!ready || !page) {
+      counted.current = null;
+    } else if (counted.current !== pathname) {
+      countJourney("PageView");
+      counted.current = pathname;
+    }
+  }, [ready, page, pathname]);
+
   const lastViewed = useRef<string | null>(null);
 
   useEffect(() => {
@@ -44,7 +64,7 @@ export function WebsiteJourney() {
       return;
     }
     if (lastViewed.current !== pathname) {
-      trackJourney("PageView");
+      trackSession("PageView");
       lastViewed.current = pathname;
     }
   }, [choice, page, pathname, ready]);
@@ -76,7 +96,6 @@ export function WebsiteJourney() {
       const form = target.form;
       const kind = form?.dataset.journeyForm;
       if (!form || (kind !== "home" && kind !== "quote") || started.has(form)) return;
-      if (readJourneyConsent() === "denied" || !readJourneyConsent()) return;
       started.add(form);
       trackJourney("FormStart", kind);
       if (kind === "home") trackMetaAction("FormStart");
@@ -123,7 +142,7 @@ export function WebsiteJourney() {
       document.removeEventListener("click", onClick, true);
       window.removeEventListener("popstate", onPopState);
     };
-  }, [ready, page, choice]);
+  }, [ready, page]);
 
   function choose(next: ConsentChoice) {
     writeJourneyConsent(next);
@@ -135,47 +154,60 @@ export function WebsiteJourney() {
 
   if (!ready || !page) return null;
 
-  if (choice && !settings) {
+  if (!visible) {
     return (
       <button type="button" onClick={() => setSettings(true)}
-        className="fixed bottom-2 left-2 z-40 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 shadow-sm">
+        className="fixed bottom-2 left-1/2 -translate-x-1/2 z-40 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 shadow-sm">
         Privacidad y medición
       </button>
     );
   }
 
   return (
-    <aside aria-label="Preferencias de medición"
-      className="fixed bottom-3 left-3 right-3 z-[90] mx-auto max-w-sm rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-800 shadow-lg sm:left-4 sm:right-auto">
-      <form key={choice ?? "new"} onSubmit={(event) => {
+    <dialog ref={dialogRef} aria-labelledby="journey-title" aria-describedby="journey-copy"
+      onCancel={() => setSettings(false)}
+      className="fixed inset-0 m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-2xl bg-white p-0 text-sm text-slate-800 shadow-2xl backdrop:bg-slate-950/40">
+      <button type="button" aria-label="Cerrar sin cambiar preferencias" onClick={() => setSettings(false)}
+        className="absolute right-1 top-1 grid size-10 place-items-center rounded-full hover:bg-slate-100">
+        <X size={18} />
+      </button>
+      <form className="grid gap-3 p-5 sm:grid-cols-[1fr_8.5rem] sm:items-center sm:gap-6 sm:p-7 sm:pr-11" key={choice ?? "new"} onSubmit={(event) => {
         event.preventDefault();
         const ads = new FormData(event.currentTarget).has("meta");
         choose(ads ? "marketing" : "analytics");
       }}>
-        <p className="leading-snug">¿Nos permites medir tu visita para mejorar el sitio?</p>
-        <div className="mt-1 flex flex-wrap items-start gap-x-4 text-xs text-[#0a6b5e]">
-          <Link href="/politicas" className="py-2 underline underline-offset-2">Privacidad</Link>
-          {metaPixelAvailable() && (
-            <details open={settings || choice === "marketing"} className="flex-1">
-              <summary className="cursor-pointer py-2 underline underline-offset-2">Personalizar</summary>
-              <label className="mb-2 flex cursor-pointer items-center gap-2 text-slate-800">
-                <input type="checkbox" name="meta" defaultChecked={choice === "marketing"}
-                  className="size-4 shrink-0 accent-[#0a6b5e]" />
-                Medir anuncios con Meta Pixel
-              </label>
-            </details>
-          )}
+        <div>
+          <h2 id="journey-title" className="mb-2 flex items-center gap-2 pr-5 text-lg font-semibold leading-tight text-[#0a6b5e]">
+            <ShieldCheck className="shrink-0" /> Ayúdanos a mejorar tu experiencia
+          </h2>
+          <p id="journey-copy" className="leading-relaxed">
+            Contamos visitas y acciones sin identificarte. ¿Podemos también seguir los pasos de tu visita para facilitar la cotización?
+            La medición excluye tus respuestas.
+          </p>
+          <div className="mt-1 flex flex-wrap items-start gap-x-4 text-xs text-[#0a6b5e]">
+            <Link href="/politicas" className="py-2 underline underline-offset-2">Privacidad</Link>
+            {metaPixelAvailable() && (
+              <details open={settings === true || choice === "marketing"} className="flex-1">
+                <summary className="cursor-pointer py-2 underline underline-offset-2">Personalizar</summary>
+                <label className="mb-2 flex cursor-pointer items-center gap-2 text-slate-800">
+                  <input type="checkbox" name="meta" defaultChecked={choice === "marketing"}
+                    className="size-4 shrink-0 accent-[#0a6b5e]" />
+                  Medir anuncios con Meta Pixel
+                </label>
+              </details>
+            )}
+          </div>
         </div>
-        <div className="mt-1 grid grid-cols-2 gap-2 font-semibold">
-          <button type="submit" className="min-h-10 rounded-lg bg-[#0a6b5e] px-3 text-white hover:bg-[#07574c]">
+        <div className="grid grid-cols-2 gap-2 font-semibold sm:grid-cols-1">
+          <button type="submit" className="min-h-11 rounded-lg bg-[#0a6b5e] px-3 text-white hover:bg-[#07574c]">
             Aceptar
           </button>
           <button type="button" onClick={() => choose("denied")}
-            className="min-h-10 rounded-lg border border-slate-300 px-3 hover:bg-slate-50">
+            className="min-h-11 rounded-lg border border-slate-300 px-3 hover:bg-slate-50">
             Rechazar
           </button>
         </div>
       </form>
-    </aside>
+    </dialog>
   );
 }

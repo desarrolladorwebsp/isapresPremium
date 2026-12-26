@@ -9,12 +9,21 @@ type EventCount = {
 };
 type WebsiteJourneyReportData = {
   sessions: number;
+  totals: { event: string; total: number }[];
   convertedSessions: number;
   events: EventCount[];
   funnel: FunnelRow[];
   sources: { source: string; sessions: number; started: number; convertedSessions: number }[];
 };
 
+const actionLabels: Record<string, string> = {
+  PageView: "Vistas", QuoteClick: "Clics en cotizar", Search: "Cálculos", FilterApplied: "Filtros",
+  PlanPdfView: "PDF abiertos", PlanRequestOpened: "Solicitudes abiertas", FormStart: "Formularios iniciados",
+  FormStep1Completed: "Paso 1 completo", FormStep2Completed: "Paso 2 completo", FormSubmitted: "Intentos de envío",
+  Lead: "Solicitudes en CRM", ContactClick: "Clics de contacto", ScheduleClick: "Clics para agendar",
+  ValidationStep1: "Errores de paso 1", ValidationStep2: "Errores de paso 2", ValidationStep3: "Errores de paso 3",
+  SubmitError: "Errores de envío", CrmError: "Errores de CRM",
+};
 const pageLabels: Record<string, string> = {
   home: "Inicio", about: "Nosotros", companies: "Empresas",
   legal: "Respaldo legal", isapre: "Ficha de Isapre", quote: "Cotizador",
@@ -75,7 +84,7 @@ export function WebsiteJourneyReport() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-primary-dark">Analítica web</h2>
-          <p className="mt-1 text-xs text-muted">Recorrido de sesiones con consentimiento. Período independiente de los reportes comerciales.</p>
+          <p className="mt-1 text-xs text-muted">Período independiente de los reportes comerciales.</p>
         </div>
         <div className="flex items-center gap-2">
           <select aria-label="Período de analítica web" value={days} onChange={(e) => setDays(Number(e.target.value))}
@@ -89,6 +98,18 @@ export function WebsiteJourneyReport() {
       {isPending ? <p className="text-sm text-muted">Cargando medición…</p> :
         isError ? <p role="alert" className="text-sm text-red-700">No se pudo cargar la medición web.</p> :
         data && <>
+          <details className="rounded-xl border border-border p-3" open>
+            <summary className="cursor-pointer text-sm font-semibold text-primary-dark">Acciones totales · todas las visitas</summary>
+            <p className="my-2 text-xs text-muted">Incluye repeticiones y visitas sin consentimiento de sesión. Días calendario de Chile desde el inicio de los conteos.</p>
+            <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6">
+              {Object.entries(actionLabels).map(([event, label]) => (
+                <div key={event}><dt>{label}</dt>
+                  <dd className="text-lg font-semibold tabular-nums">{fmt(data.totals.find(row => row.event === event)?.total ?? 0)}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+          <h3 className="text-sm font-semibold text-primary-dark">Recorrido de sesiones con consentimiento</h3>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {[
               ["Sesiones medidas", fmt(data.sessions)],

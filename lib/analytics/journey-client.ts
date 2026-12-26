@@ -93,6 +93,22 @@ export function journeyRequestHeaders(): Record<string, string> {
 }
 
 export function trackJourney(event: BrowserEvent, form?: JourneyForm) {
+  countJourney(event);
+  trackSession(event, form);
+}
+
+export function countJourney(event: BrowserEvent) {
+  if (typeof window === "undefined" || window.top !== window) return;
+  const page = getJourneyPage(location.pathname);
+  if (!page) return;
+  void fetch("/api/journey/count", {
+    method: "POST", mode: "same-origin", credentials: "omit", referrerPolicy: "no-referrer",
+    headers: { "Content-Type": "application/json" }, keepalive: true,
+    body: JSON.stringify({ page, event }),
+  }).catch(() => undefined);
+}
+
+export function trackSession(event: BrowserEvent, form?: JourneyForm) {
   const session = getSession();
   const page = typeof window !== "undefined" ? getJourneyPage(location.pathname) : null;
   if (!session || !page) return;

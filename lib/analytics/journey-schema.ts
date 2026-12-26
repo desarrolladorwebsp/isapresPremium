@@ -9,3 +9,5 @@ export const publicJourneyEventSchema = z.strictObject({
   form: z.enum(["home", "quote"]).optional(),
   source: z.enum(journeySources),
 });
+
+export const dailyEventSchema = publicJourneyEventSchema.pick({ event: true, page: true });

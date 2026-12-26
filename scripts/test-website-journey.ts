@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { CONSENT_COOKIE, getJourneyPage, hasJourneyConsent, confirmedJourneyLead, SESSION_HEADER } from "../lib/analytics/journey";
-import { publicJourneyEventSchema } from "../lib/analytics/journey-schema";
+import { dailyEventSchema, publicJourneyEventSchema } from "../lib/analytics/journey-schema";
 import { journeyRequestHeaders, trackJourney, writeJourneyConsent } from "../lib/analytics/journey-client";
 
 const id = randomUUID();
@@ -50,14 +50,31 @@ Object.defineProperties(globalThis, {
 });
 
 trackJourney("PageView");
-assert.equal(trackingRequests.length, 0);
+const view = trackingRequests.shift()!;
+assert.equal(view.url, "/api/journey/count");
+assert.deepEqual(view.body, { page: "home", event: "PageView" });
+assert.equal(view.options.credentials, "omit");
+assert.equal(view.options.referrerPolicy, "no-referrer");
+assert(!cookies.has("isp_journey_session"));
 fakeDocument.cookie = `${CONSENT_COOKIE}=denied`;
 trackJourney("FormStart", "home");
 assert.deepEqual(journeyRequestHeaders(), {});
-assert.equal(trackingRequests.length, 0);
+assert.equal(trackingRequests.length, 1);
+const start = trackingRequests.shift()!;
+assert.deepEqual(start.body, { page: "home", event: "FormStart" });
+assert.equal(start.url, "/api/journey/count");
+assert.equal(start.options.credentials, "omit");
+assert(!cookies.has("isp_journey_session"));
+assert(dailyEventSchema.safeParse(start.body).success);
+for (const extra of [{ sessionId }, { email: "x" }, { event: "Lead" }, { event: "CrmError" }]) {
+  assert(!dailyEventSchema.safeParse({ ...start.body, ...extra }).success);
+}
 fakeDocument.cookie = `${CONSENT_COOKIE}=analytics`;
 trackJourney("PageView");
 trackJourney("FormStart", "home");
+assert.equal(trackingRequests.length, 4);
+assert.equal(trackingRequests.splice(2, 1)[0].url, "/api/journey/count");
+assert.equal(trackingRequests.shift()!.url, "/api/journey/count");
 assert.equal(trackingRequests.length, 2);
 assert.equal(trackingRequests[0].body.sessionId, trackingRequests[1].body.sessionId);
 assert.equal(trackingRequests[0].body.source, "facebook");

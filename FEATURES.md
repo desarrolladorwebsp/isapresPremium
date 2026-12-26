@@ -24,7 +24,7 @@ El tenant es de **marca**, no de datos. Isapres, planes, clínicas, coberturas y
 | Fichas públicas de isapres | `app/isapres/[slug]/`, `lib/isapre-pages/` |
 | Reseñas públicas | `GET /api/reviews/public`, modelo `PlanReview` |
 | SEO / JSON-LD | `lib/seo/` |
-| [Medición del recorrido y leads en CRM](docs/MEDICION-LEADS.md) | Equipo → Reportes → Analítica web. Embudos de portada y cotizador, canales, tiempos, abandono y errores. Meta Pixel con consentimiento y listas de rutas y eventos. Implementación en `lib/analytics/`, `components/analytics/website-journey.tsx`, `/api/journey` y `/api/admin/journey`. |
+| [Medición del recorrido y leads en CRM](docs/MEDICION-LEADS.md) | Equipo → Reportes → Analítica web. Totales diarios sin identificadores y, con consentimiento, embudos de portada y cotizador, canales, tiempos, abandono y errores. Meta Pixel con consentimiento y listas de rutas y eventos. Implementación en `lib/analytics/`, `components/analytics/website-journey.tsx`, `/api/journey` y `/api/admin/journey`. |
 
 ## Cotizador público y widget
 

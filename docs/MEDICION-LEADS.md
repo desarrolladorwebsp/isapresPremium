@@ -6,9 +6,15 @@ El objetivo comercial es una solicitud guardada en el CRM. En **Equipo → Repor
 
 En portada, el servidor comprueba el identificador devuelto por `registerLeadClient`. En el cotizador comprueba que la solicitud guardada tenga usuario asociado. Un correo enviado, un clic, un envío fallido o una respuesta simulada del filtro antibots quedan fuera de la conversión. Los registros anteriores a este cambio conservan su criterio histórico, que admitía el correo de respaldo de portada.
 
+## Acciones totales · todas las visitas
+
+Desde el 26 de diciembre de 2026 se cuentan los 18 tipos de acciones por día de Santiago y categoría de página, antes de elegir y también tras rechazar. El navegador envía solo página y evento a `/api/journey/count` sin cookies ni referente. El servidor suma los resultados de CRM. Cada acción incrementa un contador compartido en `website_daily_counts`. No se guarda una fila por acción, IP, identificador, hora, canal ni respuesta. El alojamiento puede mantener registros técnicos de conexión.
+
+Los totales incluyen repeticiones y las acciones de sesiones autorizadas. No sumar ambos bloques ni deducir personas únicas o abandonos individuales de los totales. Los conteos comienzan con el despliegue y pueden faltar acciones por bloqueadores o problemas de red.
+
 ## Meta Pixel · adquisición e intención comercial
 
-El aviso recuerda la elección durante 180 días, salvo que se borren las cookies. **Aceptar** habilita la medición interna. Para autorizar además el píxel, abre **Personalizar**, marca **Medir anuncios con Meta Pixel** y pulsa **Aceptar**. **Rechazar** desactiva ambas mediciones. Puedes cambiar la elección desde **Privacidad y medición**. Las siguientes visitas aplican la elección automáticamente.
+El aviso recuerda la elección durante 180 días, salvo que se borren las cookies. **Aceptar** habilita el recorrido por sesión. Para autorizar además el píxel, abre **Personalizar**, marca **Medir anuncios con Meta Pixel** y pulsa **Aceptar**. **Rechazar** desactiva la sesión y Meta. Cerrar conserva la preferencia previa. Puedes cambiar la elección desde **Privacidad y medición**. Las siguientes visitas aplican la elección automáticamente.
 
 Un único píxel web con consentimiento publicitario. En el Administrador de eventos elige **Isapres Premium - Web → Probar eventos**. El panel interno muestra actividad del sitio. La recepción y la atribución publicitaria se comprueban en Meta.
 

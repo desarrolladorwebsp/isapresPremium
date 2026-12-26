@@ -23,7 +23,7 @@ const SECTIONS = [
   },
   {
     title: "5. Medición del recorrido web",
-    body: "Con tu autorización opcional registramos las páginas públicas visitadas, eventos del recorrido y la confirmación de solicitudes mediante un identificador aleatorio de sesión. No registramos el contenido de los formularios en esta medición. Puedes aceptar o rechazar la medición y cambiar tu decisión desde Privacidad y medición. Si se habilita Meta Pixel, su uso se limita a las páginas autorizadas y requiere aceptar publicidad por separado.",
+    body: "Siempre sumamos visitas, clics, pasos, errores y solicitudes en contadores diarios por categoría de página y acción, incluso si rechazas. Estos contadores no guardan IP, identificadores ni respuestas. La conexión web requiere una dirección IP y el alojamiento puede generar registros técnicos. Con tu autorización opcional registramos las páginas públicas visitadas, eventos del recorrido y la confirmación de solicitudes mediante un identificador aleatorio de sesión. No registramos el contenido de los formularios en esta medición. Puedes aceptar o rechazar el seguimiento por sesión y cambiar tu decisión desde Privacidad y medición. Si se habilita Meta Pixel, su uso se limita a las páginas autorizadas y requiere aceptar publicidad por separado.",
   },
   {
     title: "6. Cambios a esta política",
