@@ -14,7 +14,7 @@ Los totales incluyen repeticiones y las acciones de sesiones autorizadas. No sum
 
 ## Meta Pixel · adquisición e intención comercial
 
-El aviso recuerda la elección durante 180 días, salvo que se borren las cookies. **Aceptar** habilita el recorrido por sesión. Para autorizar además el píxel, abre **Personalizar**, marca **Medir anuncios con Meta Pixel** y pulsa **Aceptar**. **Rechazar** desactiva la sesión y Meta. Cerrar conserva la preferencia previa. Puedes cambiar la elección desde **Privacidad y medición**. Las siguientes visitas aplican la elección automáticamente.
+El aviso recuerda la elección durante 180 días, salvo que se borren las cookies. **Aceptar** habilita el recorrido por sesión y autoriza Meta Pixel en las páginas permitidas si está configurado. **Personalizar → Solo medición interna** guarda el recorrido sin autorizar el píxel. Se respetan las preferencias anteriores. **Rechazar** desactiva la sesión y Meta. Cerrar conserva la preferencia previa. Puedes cambiar la elección desde **Privacidad y medición**. Las siguientes visitas aplican la elección automáticamente.
 
 Un único píxel web con consentimiento publicitario. En el Administrador de eventos elige **Isapres Premium - Web → Probar eventos**. El panel interno muestra actividad del sitio. La recepción y la atribución publicitaria se comprueban en Meta.
 

@@ -154,6 +154,7 @@ export function WebsiteJourney() {
 
   if (!ready || !page) return null;
 
+  const withMeta = metaPixelAvailable();
   if (!visible) {
     return (
       <button type="button" onClick={() => setSettings(true)}
@@ -171,35 +172,31 @@ export function WebsiteJourney() {
         className="absolute right-1 top-1 grid size-10 place-items-center rounded-full hover:bg-slate-100">
         <X size={18} />
       </button>
-      <form className="grid gap-3 p-5 sm:grid-cols-[1fr_8.5rem] sm:items-center sm:gap-6 sm:p-7 sm:pr-11" key={choice ?? "new"} onSubmit={(event) => {
-        event.preventDefault();
-        const ads = new FormData(event.currentTarget).has("meta");
-        choose(ads ? "marketing" : "analytics");
-      }}>
+      <div className="grid gap-3 p-5 sm:grid-cols-[1fr_8.5rem] sm:items-center sm:gap-6 sm:p-7 sm:pr-11">
         <div>
           <h2 id="journey-title" className="mb-2 flex items-center gap-2 pr-5 text-lg font-semibold leading-tight text-[#0a6b5e]">
             <ShieldCheck className="shrink-0" /> Ayúdanos a mejorar tu experiencia
           </h2>
           <p id="journey-copy" className="leading-relaxed">
-            Contamos visitas y acciones sin identificarte. ¿Podemos también seguir los pasos de tu visita para facilitar la cotización?
+            Siempre contamos acciones sin identificarte. Al aceptar, nos permites medir tu recorrido
+            {withMeta && " y usar Meta Pixel para medir anuncios en Nosotros y Empresas"}.
             La medición excluye tus respuestas.
           </p>
           <div className="mt-1 flex flex-wrap items-start gap-x-4 text-xs text-[#0a6b5e]">
             <Link href="/politicas" className="py-2 underline underline-offset-2">Privacidad</Link>
-            {metaPixelAvailable() && (
+            {withMeta && (
               <details open={settings === true || choice === "marketing"} className="flex-1">
                 <summary className="cursor-pointer py-2 underline underline-offset-2">Personalizar</summary>
-                <label className="mb-2 flex cursor-pointer items-center gap-2 text-slate-800">
-                  <input type="checkbox" name="meta" defaultChecked={choice === "marketing"}
-                    className="size-4 shrink-0 accent-[#0a6b5e]" />
-                  Medir anuncios con Meta Pixel
-                </label>
+                <button type="button" onClick={() => choose("analytics")}
+                  className="mb-1 min-h-10 rounded-lg border border-slate-300 px-3 font-semibold hover:bg-slate-50">
+                  Solo medición interna
+                </button>
               </details>
             )}
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2 font-semibold sm:grid-cols-1">
-          <button type="submit" className="min-h-11 rounded-lg bg-[#0a6b5e] px-3 text-white hover:bg-[#07574c]">
+          <button type="button" onClick={() => choose(withMeta ? "marketing" : "analytics")} className="min-h-11 rounded-lg bg-[#0a6b5e] px-3 text-white hover:bg-[#07574c]">
             Aceptar
           </button>
           <button type="button" onClick={() => choose("denied")}
@@ -207,7 +204,7 @@ export function WebsiteJourney() {
             Rechazar
           </button>
         </div>
-      </form>
+      </div>
     </dialog>
   );
 }
