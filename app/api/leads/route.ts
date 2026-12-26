@@ -1,5 +1,5 @@
 import { Resend } from "resend";
-import { scheduleJourneyLead } from "@/lib/analytics/journey-server";
+import { scheduleJourneyResult } from "@/lib/analytics/journey-server";
 import { INITIAL_FORM_DATA } from "@/constants/cotizador";
 import { registerLeadClient } from "@/lib/clients/register-lead-client";
 import {
@@ -126,7 +126,7 @@ export async function POST(request: Request) {
 
     // Registrar en el cotizador como cliente (CRM). Si falla, no bloquear el lead por email.
     const cotizadorClient = await registerLeadFromMarketingForm(data);
-    if (cotizadorClient) scheduleJourneyLead(request, "home");
+    scheduleJourneyResult(request, "home", Boolean(cotizadorClient?.clientId));
 
     const from =
       process.env.RESEND_FROM_EMAIL ??
@@ -185,8 +185,6 @@ export async function POST(request: Request) {
       }
     }
 
-    if (!cotizadorClient && !adminResult.error) scheduleJourneyLead(request, "home");
-
     // Client confirmation is secondary: lead was captured.
     if (clientResult.error) {
       console.error("Resend client error", clientResult.error);
@@ -194,6 +192,7 @@ export async function POST(request: Request) {
 
     return Response.json({
       ok: true,
+      crmSaved: Boolean(cotizadorClient?.clientId),
       adminId: adminResult.data?.id ?? null,
       clientId: clientResult.data?.id ?? null,
       clientEmailSent: !clientResult.error,

@@ -2,24 +2,25 @@ import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { confirmedJourneyLead, type JourneyForm } from "./journey";
 
-export function scheduleJourneyLead(request: Request, form: JourneyForm) {
+export function scheduleJourneyResult(request: Request, form: JourneyForm, saved: boolean) {
   const lead = confirmedJourneyLead(request.headers, form);
   if (!lead) return;
-  // Count a converted session once per form. Never use CRM/customer identifiers.
+  // A failed attempt may be followed by a successful retry in the same session.
+  const result = saved ? lead : { ...lead, id: crypto.randomUUID(), event: "CrmError" };
   try {
     after(async () => {
       try {
         await prisma.websiteJourneyEvent.upsert({
-          where: { id: lead.id },
-          create: lead,
+          where: { id: result.id },
+          create: result,
           update: {},
         });
       } catch {
-        console.error("Website journey: could not record confirmed lead");
+        console.error("Website journey: could not record CRM outcome");
       }
     });
   } catch {
     // Analytics must never fail a previously accepted commercial request.
-    console.error("Website journey: could not schedule confirmed lead");
+    console.error("Website journey: could not schedule CRM outcome");
   }
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { CONSENT_COOKIE, getJourneyPage, hasJourneyConsent, confirmedJourneyLead, SESSION_HEADER } from "../lib/analytics/journey";
 import { publicJourneyEventSchema } from "../lib/analytics/journey-schema";
-import { journeyRequestHeaders, trackJourney } from "../lib/analytics/journey-client";
+import { journeyRequestHeaders, trackJourney, writeJourneyConsent } from "../lib/analytics/journey-client";
 
 const id = randomUUID();
 const sessionId = randomUUID();
@@ -26,8 +26,16 @@ assert.notEqual(confirmedJourneyLead(leadHeaders, "home")?.id, confirmedJourneyL
 leadHeaders.set("cookie", `${CONSENT_COOKIE}=denied`);
 assert.equal(confirmedJourneyLead(leadHeaders, "home"), null);
 
-const storage = new Map<string, string>();
-const fakeDocument = { cookie: "", referrer: "https://www.facebook.com/?person=secret" };
+const cookies = new Map<string, string>();
+const fakeDocument = {
+  get cookie() { return Array.from(cookies, ([name, value]) => name + "=" + value).join("; "); },
+  set cookie(input: string) {
+    const [name, value] = input.split(";")[0].split("=");
+    if (value) cookies.set(name, value);
+    else cookies.delete(name);
+  },
+  referrer: "https://www.facebook.com/?person=secret",
+};
 const fakeWindow = {} as { top?: unknown };
 fakeWindow.top = fakeWindow;
 const trackingRequests: { url: string; body: Record<string, unknown>; options: RequestInit }[] = [];
@@ -35,11 +43,6 @@ Object.defineProperties(globalThis, {
   window: { value: fakeWindow, configurable: true },
   document: { value: fakeDocument, configurable: true },
   location: { value: new URL("https://isaprespremium.cl/?renta=123456&email=person@example.com&utm_source=facebook"), configurable: true },
-  sessionStorage: { value: {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => storage.set(key, value),
-    removeItem: (key: string) => storage.delete(key),
-  }, configurable: true },
   fetch: { value: async (url: string, options: RequestInit) => {
     trackingRequests.push({ url, body: JSON.parse(String(options.body)), options });
     return new Response(null, { status: 204 });
@@ -57,7 +60,9 @@ trackJourney("PageView");
 trackJourney("FormStart", "home");
 assert.equal(trackingRequests.length, 2);
 assert.equal(trackingRequests[0].body.sessionId, trackingRequests[1].body.sessionId);
-assert.equal(trackingRequests[0].body.source, "social");
+assert.equal(trackingRequests[0].body.source, "facebook");
+Object.defineProperty(globalThis, "location", { value: new URL("https://isaprespremium.cl/cotizador") });
+assert.equal(journeyRequestHeaders()["x-journey-source"], "facebook");
 assert.equal(trackingRequests[0].options.referrerPolicy, "origin");
 assert.equal(journeyRequestHeaders()["x-journey-session"], trackingRequests[0].body.sessionId);
 assert(!JSON.stringify(trackingRequests).includes("person@example.com"));
@@ -65,4 +70,18 @@ assert(!JSON.stringify(trackingRequests).includes("123456"));
 fakeWindow.top = {};
 trackJourney("FormSubmitted", "home");
 assert.equal(trackingRequests.length, 2, "Embedded forms must not be measured");
+fakeWindow.top = fakeWindow;
+for (const [query, channel] of [
+  ["?utm_source=ig&utm_medium=paid_social", "meta_ads"],
+  ["?gclid=example", "google_ads"], ["?utm_medium=email", "email"],
+  ["?utm_source=google", "search"], ["?utm_source=whatsapp", "whatsapp"],
+  ["?fbclid=example", "meta"], ["?utm_source=test", "other_campaign"], ["", "direct"],
+]) {
+  writeJourneyConsent("denied");
+  assert(!cookies.has("isp_journey_session"));
+  fakeDocument.referrer = "";
+  Object.defineProperty(globalThis, "location", { value: new URL("https://isaprespremium.cl/" + query) });
+  writeJourneyConsent("analytics");
+  assert.equal(journeyRequestHeaders()["x-journey-source"], channel);
+}
 console.log("Website journey: consent, session, source, payload privacy and event allowlist OK");

@@ -314,6 +314,7 @@ export function ContractPlanModal({
 
     const errors = collectValidationErrors();
     if (errors.length > 0) {
+      trackJourney("ValidationStep1", "quote");
       setValidationErrors(errors);
       return;
     }
@@ -402,6 +403,7 @@ export function ContractPlanModal({
 
       setSubmitted(true);
     } catch (error) {
+      trackJourney("SubmitError", "quote");
       setSubmitError(
         error instanceof Error
           ? error.message

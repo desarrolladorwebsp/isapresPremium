@@ -4,7 +4,7 @@ import { isJourneyId, journeyEvents, journeyPages, journeySources } from "./jour
 export const publicJourneyEventSchema = z.strictObject({
   id: z.string().refine(isJourneyId),
   sessionId: z.string().refine(isJourneyId),
-  event: z.enum(journeyEvents).refine((event) => event !== "Lead"),
+  event: z.enum(journeyEvents).refine((event) => event !== "Lead" && event !== "CrmError"),
   page: z.enum(journeyPages),
   form: z.enum(["home", "quote"]).optional(),
   source: z.enum(journeySources),

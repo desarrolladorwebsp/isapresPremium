@@ -1,0 +1,60 @@
+# Medición de leads de Isapres Premium
+
+## Qué cuenta como conversión
+
+El objetivo comercial es una solicitud guardada en el CRM. En **Equipo → Reportes → Analítica web** la tasa de conversión es el porcentaje de sesiones medidas con al menos un `Lead`. Una actualización de un cliente existente también cuenta. Para saber cuántos clientes nuevos se crearon, consulta el CRM.
+
+En portada, el servidor comprueba el identificador devuelto por `registerLeadClient`. En el cotizador comprueba que la solicitud guardada tenga usuario asociado. Un correo enviado, un clic, un envío fallido o una respuesta simulada del filtro antibots quedan fuera de la conversión. Los registros anteriores a este cambio conservan su criterio histórico, que admitía el correo de respaldo de portada.
+
+## Meta Pixel · adquisición e intención comercial
+
+Un único píxel web con consentimiento publicitario. En el Administrador de eventos elige **Isapres Premium - Web → Probar eventos**. El panel interno muestra actividad del sitio. La recepción y la atribución publicitaria se comprueban en Meta.
+
+| Evento | Disparador | Alcance de esta versión |
+| --- | --- | --- |
+| `PageView` | Carga de un documento comercial habilitado | Nosotros y Empresas |
+| `ViewContent` | Visualización de esa página comercial | Nosotros y Empresas. Se registra junto a la visita, así que ambos eventos pueden representar una misma visita. |
+| `QuoteClick` | Clic en un enlace al cotizador | Personalizado. Solo desde las páginas habilitadas |
+| `Contact` | Clic en un enlace de WhatsApp, teléfono o correo | Solo desde las páginas habilitadas. Mide intención de contacto |
+| `FormStart` | Primer foco en un campo de portada | Preparado, desactivado |
+| `Lead` | Respuesta exitosa de portada con `crmSaved` confirmado | Preparado, desactivado |
+
+La configuración objetivo para las páginas comerciales usa `NEXT_PUBLIC_META_PIXEL_APPROVED_PATHS=/nosotros,/empresas` y `NEXT_PUBLIC_META_PIXEL_APPROVED_EVENTS=PageView,ViewContent,QuoteClick,Contact`. Requiere también `NEXT_PUBLIC_META_PIXEL_ID` y un despliegue tras cambiar las variables. Las listas vacías desactivan la integración. Para habilitar conversiones de portada, comprobar primero la categoría, diagnósticos y restricciones de la cuenta y la elegibilidad de esa página con formulario. Se requieren tanto la ruta como cada evento en las listas. Verificar recepción y disponibilidad para optimizar campañas por separado.
+
+El sitio excluye del píxel el cotizador, las fichas de Isapres, los marcos incrustados y las vistas privadas. Filtra URL y referencias antes de cargar el script y desactiva la configuración automática. Los eventos se invocan sin campos del formulario, valores de cotización, información del plan ni identificadores del CRM. El navegador y el proveedor pueden transmitir metadatos de conexión y de página. [Condiciones de uso de datos de Meta](https://eventsmanager.facebook.com/business/data-privacy/compliance) · [Eventos estándar](https://developers.facebook.com/documentation/meta-pixel/reference).
+
+## Analítica propia · 18 eventos
+
+Con consentimiento de medición o publicidad, el sitio registra categorías en PostgreSQL mediante `/api/journey`. El servidor reserva `Lead` y `CrmError`. El informe administrativo entrega cifras agregadas. Las rutas cubren inicio, Nosotros, Empresas, Respaldo legal, fichas de Isapres y cotizador público.
+
+| Evento | Qué permite identificar |
+| --- | --- |
+| `PageView` | Página visitada |
+| `QuoteClick` | Intención de ir al cotizador |
+| `Search` | Clic en calcular, opcional cuando ya hay resultados |
+| `FilterApplied` | Uso de filtros |
+| `PlanPdfView` | Apertura del visor del PDF |
+| `PlanRequestOpened` | Apertura de la solicitud de un plan |
+| `FormStart` | Primer foco en un campo del formulario |
+| `FormStep1Completed`, `FormStep2Completed` | Avance tras validar cada paso de portada |
+| `ValidationStep1`, `ValidationStep2`, `ValidationStep3` | Intentos bloqueados por validación. El formulario de solicitud del cotizador tiene un paso |
+| `FormSubmitted` | Intento de envío tras la validación local |
+| `SubmitError` | Fallo de red o respuesta de error al enviar |
+| `CrmError` | El servidor no pudo confirmar el registro en el CRM |
+| `Lead` | Registro confirmado. Máximo uno por formulario y sesión |
+| `ContactClick` | Clic en WhatsApp, teléfono o correo |
+| `ScheduleClick` | Salida hacia Calendly. La reserva queda sin confirmar |
+
+## Cómo interpretar el panel
+
+- Selecciona 7, 30 o 90 días. Compara las sesiones, los inicios de formulario, las sesiones con lead y la tasa de conversión por canal. Los datos dependen del consentimiento y de los eventos recibidos dentro del período.
+- La cookie propia dura 30 minutos desde la última actividad medida y se comparte entre pestañas del mismo sitio. Mantiene una clave aleatoria y el primer canal. Al rechazar la medición se elimina. No se guardan URL, texto libre, valores de anuncios ni contenido de campos en la tabla del recorrido.
+- Usa `utm_source=facebook&utm_medium=paid_social` o `utm_source=instagram&utm_medium=paid_social` para Meta Ads y `utm_source=google&utm_medium=cpc` para Google Ads. También se reconoce la presencia de identificadores de clic de Google. Un `fbclid` aislado no prueba que la visita sea pagada. Se distinguen además búsqueda, otras redes y campañas, WhatsApp, correo, referidos y tráfico directo. Las visitas sin etiquetas dependen del referente disponible.
+- El embudo de portada sigue visita, inicio, pasos 1 y 2, envío y CRM. El del cotizador sigue visita, apertura de solicitud, inicio, envío y CRM. Calcular y filtrar son opcionales. Las barras cuentan sesiones únicas por etapa, incluso con entrada directa o pasos omitidos.
+- La mediana es el tiempo transcurrido entre las primeras marcas recibidas de etapas consecutivas en orden. Puede incluir pausas. El guion indica falta de pares válidos. Los reintentos aparecen en las incidencias.
+- Tras 30 minutos sin actividad, una sesión sin conversión suma un abandono en una sola etapa. Se usa la más avanzada de cada recorrido y, si hay dos, la alcanzada más recientemente. La tasa divide abandonos entre abandonos y avances. Las sesiones pendientes quedan fuera. Una conversión en el otro recorrido evita el falso abandono.
+- Si hay validaciones repetidas, revisa el paso correspondiente. Si aparecen envíos sin lead, contrasta errores de envío y CRM. Una misma incidencia puede generar ambas señales. Para acciones publicitarias usa las cifras de Meta y para el resultado comercial usa el CRM. Evita sumar las cifras de ambos sistemas.
+
+## Comprobación
+
+Ejecuta `node --import tsx scripts/test-website-journey.ts`, `node --import tsx scripts/test-website-journey-api.ts` y `node --import tsx scripts/test-meta-pixel-scope.ts`. Las pruebas simulan el píxel. En producción revisa en Meta cada evento por separado con consentimiento publicitario, y contrasta en el panel el primer lead legítimo de cada formulario.

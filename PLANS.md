@@ -13,6 +13,8 @@ Si un ítem de aquí pasa a código, márcalo cerrado y agrega la fila en `FEATU
 
 ## Cerrado (no reabrir)
 
+- Embudo con conversión confirmada en CRM, tiempos, abandonos y comparación de canales. [Eventos y criterios de medición](docs/MEDICION-LEADS.md).
+
 - 2026-11-05: fecha efectiva de recepción por la Isapre en cotizaciones (día, mes y año), editable al recepcionar y corregible después con historial. KPI de Recepcionadas usa el período efectivo, sin alterar documentos anteriores automáticamente. Fecha de ficha validada y selector manual pasa por su formulario. Release de producción solicitado el 2026-11-05, sin migraciones ni correcciones automáticas de registros históricos.
 
 - 2026-11-04: publicación conjunta de mejoras CRM de noviembre. Incluye todos los ítems locales siguientes, migración de pausas y vencimientos históricos. Auditoría: el release anterior contenía solo la agrupación por Isapre; el resto no había llegado a main. Validación: TypeScript, build, pruebas funcionales y de BD desarrollo; sin nuevos errores ESLint respecto de main. El aviso SendPulse conserva premiumisapres@gmail.com. Evidencia productiva en Store/2026-11-04/auditoria-publicacion.
@@ -51,7 +53,7 @@ También cerrado: no mover el código a `src/` ni reescribir `lib/plan-final-pri
 
 ## Abierto
 
-- Analítica web: validar recepción de los eventos publicitarios habilitados y revisar las restricciones de Meta antes de activar conversiones adicionales. Los formularios se miden en el sistema propio.
+- Analítica web. Confirmar recepción de `Contact` y `QuoteClick` en Meta. Revisar restricciones de la cuenta y elegibilidad de la portada antes de habilitar allí `FormStart` o `Lead`. Contrastar el primer lead de cada recorrido con el CRM.
 
 No hay una fase de producto en curso. El siguiente trabajo lo define el usuario.
 

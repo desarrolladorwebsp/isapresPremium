@@ -8,7 +8,7 @@ import { AUTH_REALM } from "@/lib/auth/constants";
 import { assertStaffCanAccessSection } from "@/lib/auth/staff-role";
 import { apiErrorResponse } from "@/lib/api/api-error";
 import { createQuote } from "@/lib/api/quote-store";
-import { scheduleJourneyLead } from "@/lib/analytics/journey-server";
+import { scheduleJourneyResult } from "@/lib/analytics/journey-server";
 import { enforcePublicPostGuard } from "@/lib/security/public-post-guard";
 import type { ExecutiveSessionUser } from "@/lib/auth/types";
 
@@ -69,8 +69,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const quote = await createQuote(payload);
-    scheduleJourneyLead(request, "quote");
+    const quote = await createQuote(payload).catch((error) => {
+      scheduleJourneyResult(request, "quote", false);
+      throw error;
+    });
+    scheduleJourneyResult(request, "quote", Boolean(quote.userId));
     return NextResponse.json(quote, { status: 201 });
   } catch (error) {
     console.error("POST /api/quotes", error);

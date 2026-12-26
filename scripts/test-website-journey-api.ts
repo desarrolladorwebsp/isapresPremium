@@ -19,7 +19,9 @@ async function run() {
   assert.equal((await POST(request(event, "denied"))).status, 204);
   assert.equal(writes.length, 0);
   assert.equal((await POST(request(event, "analytics", "https://untrusted.example"))).status, 403);
-  assert.equal((await POST(request({ ...event, event: "Lead" }))).status, 400);
+  for (const eventName of ["Lead", "CrmError"]) {
+    assert.equal((await POST(request({ ...event, event: eventName }))).status, 400);
+  }
   assert.equal((await POST(request({ ...event, rut: "12345678-9" }))).status, 400);
   assert.equal(writes.length, 0);
   assert.equal((await POST(request(event))).status, 204);

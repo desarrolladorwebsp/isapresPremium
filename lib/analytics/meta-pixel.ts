@@ -1,10 +1,12 @@
 "use client";
 
+import { readJourneyConsent } from "./journey-client";
+
 const pixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() ?? "";
 const approved = new Set(
   (process.env.NEXT_PUBLIC_META_PIXEL_APPROVED_PATHS ?? "").split(",").map((value) => value.trim()),
 );
-const supported = new Set(["/nosotros", "/empresas", "/respaldo-legal"]);
+const supported = new Set(["/", "/nosotros", "/empresas", "/respaldo-legal"]);
 const approvedEvents = new Set(
   (process.env.NEXT_PUBLIC_META_PIXEL_APPROVED_EVENTS ?? "").split(",").map((value) => value.trim()),
 );
@@ -27,7 +29,7 @@ export function metaPixelAvailable() {
 }
 
 function eligibleDocument() {
-  if (!metaPixelAvailable() || window.top !== window) return false;
+  if (!metaPixelAvailable() || window.top !== window || readJourneyConsent() !== "marketing") return false;
   if (!supported.has(location.pathname) || !approved.has(location.pathname)) return false;
   if (location.hash) return false;
   // Preserve a Meta click ID and controlled campaign IDs; reject arbitrary values.
@@ -46,7 +48,7 @@ function eligibleDocument() {
       const referrer = new URL(document.referrer);
       // In particular, never load following a cotizador URL or other deep link.
       if (referrer.search || referrer.hash ||
-          (referrer.origin === location.origin && !supported.has(referrer.pathname))) return false;
+          (referrer.origin === location.origin && (!supported.has(referrer.pathname) || !approved.has(referrer.pathname)))) return false;
     } catch { return false; }
   }
   return true;
@@ -72,7 +74,9 @@ export function startMetaPixel() {
   fbq("init", pixelId);
   fbq("consent", "grant");
   fbq("track", "PageView");
-  if (approvedEvents.has("ViewContent")) fbq("track", "ViewContent");
+  if (location.pathname !== "/" && approvedEvents.has("ViewContent")) {
+    fbq("track", "ViewContent");
+  }
 
   const script = document.createElement("script");
   script.async = true;
@@ -103,8 +107,17 @@ export function isMetaDocumentCurrent() {
   return active && activeDocumentUrl === location.href;
 }
 
-export function trackMetaContact() {
-  if (isMetaDocumentCurrent() && approvedEvents.has("Contact")) {
-    (window as PixelWindow).fbq?.("track", "Contact");
+type MetaAction = "Contact" | "QuoteClick" | "FormStart" | "Lead";
+
+export function trackMetaAction(action: MetaAction) {
+  if (!isMetaDocumentCurrent() || !approvedEvents.has(action) ||
+      readJourneyConsent() !== "marketing") return;
+  const isFormAction = action === "FormStart" || action === "Lead";
+  if (isFormAction && location.pathname !== "/") return;
+  const command = action === "QuoteClick" || action === "FormStart" ? "trackCustom" : "track";
+  try {
+    (window as PixelWindow).fbq?.(command, action);
+  } catch {
+    // A blocked analytics script must not interrupt navigation or a successful form.
   }
 }

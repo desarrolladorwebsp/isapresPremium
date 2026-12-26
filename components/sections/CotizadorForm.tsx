@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { trackMetaAction } from "@/lib/analytics/meta-pixel";
 import { journeyRequestHeaders, trackJourney } from "@/lib/analytics/journey-client";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
@@ -161,6 +162,7 @@ export function CotizadorForm() {
       setErrors({});
       return true;
     }
+    trackJourney(`ValidationStep${step}`, "home");
     setErrors(result.errors);
     queueMicrotask(() => focusFirstError(result.errors));
     return false;
@@ -198,12 +200,14 @@ export function CotizadorForm() {
 
       const result = (await response.json().catch(() => null)) as {
         ok?: boolean;
+        crmSaved?: boolean;
         error?: string;
         fieldErrors?: LeadFieldErrors;
         clientEmailSent?: boolean;
         retryAfterSeconds?: number;
       } | null;
 
+      if (!response.ok || !result?.ok) trackJourney("SubmitError", "home");
       if (response.status === 429) {
         setSubmitError(
           result?.error ||
@@ -265,8 +269,10 @@ export function CotizadorForm() {
         );
       }
 
+      if (result.crmSaved === true) trackMetaAction("Lead");
       setCurrentStep(4);
     } catch (error) {
+      trackJourney("SubmitError", "home");
       setSubmitError(
         error instanceof Error
           ? error.message

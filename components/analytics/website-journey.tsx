@@ -8,7 +8,7 @@ import {
   readJourneyConsent, trackJourney, writeJourneyConsent, type ConsentChoice,
 } from "@/lib/analytics/journey-client";
 import {
-  metaPixelAvailable, metaPixelIsActive, startMetaPixel, stopMetaPixel, isMetaDocumentCurrent, trackMetaContact,
+  metaPixelAvailable, metaPixelIsActive, startMetaPixel, stopMetaPixel, isMetaDocumentCurrent, trackMetaAction,
 } from "@/lib/analytics/meta-pixel";
 
 const CONSENT_CHANGED = "isp:journey-consent";
@@ -79,6 +79,7 @@ export function WebsiteJourney() {
       if (readJourneyConsent() === "denied" || !readJourneyConsent()) return;
       started.add(form);
       trackJourney("FormStart", kind);
+      if (kind === "home") trackMetaAction("FormStart");
     }
 
     function onClick(event: MouseEvent) {
@@ -87,11 +88,14 @@ export function WebsiteJourney() {
       let destination: URL;
       try { destination = new URL(element.href); } catch { return; }
       if (destination.origin === location.origin && destination.pathname === "/cotizador" &&
-          location.pathname !== "/cotizador") trackJourney("QuoteClick");
+          location.pathname !== "/cotizador") {
+        trackJourney("QuoteClick");
+        trackMetaAction("QuoteClick");
+      }
       if (destination.hostname === "wa.me" || destination.hostname === "api.whatsapp.com" ||
           destination.protocol === "mailto:" || destination.protocol === "tel:") {
         trackJourney("ContactClick");
-        trackMetaContact();
+        trackMetaAction("Contact");
       }
       if (destination.hostname === "calendly.com") trackJourney("ScheduleClick");
 
@@ -102,7 +106,7 @@ export function WebsiteJourney() {
           !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        stopMetaPixel();
+        // Unload the document normally. Revoking consent here drops queued clicks.
         location.assign(destination.href);
       }
     }
