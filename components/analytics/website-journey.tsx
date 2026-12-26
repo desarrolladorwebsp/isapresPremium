@@ -146,23 +146,36 @@ export function WebsiteJourney() {
 
   return (
     <aside aria-label="Preferencias de medición"
-      className="fixed bottom-3 left-3 right-3 z-[90] mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700 shadow-xl sm:left-4 sm:right-auto">
-      <p className="mb-1 font-semibold text-slate-900">Tu privacidad importa</p>
-      <p className="leading-snug">Con tu permiso medimos el recorrido y el avance de los formularios para mejorar el sitio. Puedes cambiar tu elección cuando quieras.</p>
-      {metaPixelAvailable() && (
-        <p className="mt-2 leading-snug">La medición publicitaria de Meta solo se habilita en páginas comerciales autorizadas.</p>
-      )}
-      <Link href="/politicas" className="mt-2 inline-block text-[#0a6b5e] underline">Política de privacidad</Link>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" onClick={() => choose("analytics")}
-          className="rounded-md bg-[#0a6b5e] px-3 py-2 font-semibold text-white">Aceptar medición</button>
-        {metaPixelAvailable() && (
-          <button type="button" onClick={() => choose("marketing")}
-            className="rounded-md border border-[#0a6b5e] px-3 py-2 font-semibold text-[#0a6b5e]">Aceptar también publicidad</button>
-        )}
-        <button type="button" onClick={() => choose("denied")}
-          className="rounded-md border border-slate-300 px-3 py-2 font-medium">Rechazar</button>
-      </div>
+      className="fixed bottom-3 left-3 right-3 z-[90] mx-auto max-w-sm rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-800 shadow-lg sm:left-4 sm:right-auto">
+      <form key={choice ?? "new"} onSubmit={(event) => {
+        event.preventDefault();
+        const ads = new FormData(event.currentTarget).has("meta");
+        choose(ads ? "marketing" : "analytics");
+      }}>
+        <p className="leading-snug">¿Nos permites medir tu visita para mejorar el sitio?</p>
+        <div className="mt-1 flex flex-wrap items-start gap-x-4 text-xs text-[#0a6b5e]">
+          <Link href="/politicas" className="py-2 underline underline-offset-2">Privacidad</Link>
+          {metaPixelAvailable() && (
+            <details open={settings || choice === "marketing"} className="flex-1">
+              <summary className="cursor-pointer py-2 underline underline-offset-2">Personalizar</summary>
+              <label className="mb-2 flex cursor-pointer items-center gap-2 text-slate-800">
+                <input type="checkbox" name="meta" defaultChecked={choice === "marketing"}
+                  className="size-4 shrink-0 accent-[#0a6b5e]" />
+                Medir anuncios con Meta Pixel
+              </label>
+            </details>
+          )}
+        </div>
+        <div className="mt-1 grid grid-cols-2 gap-2 font-semibold">
+          <button type="submit" className="min-h-10 rounded-lg bg-[#0a6b5e] px-3 text-white hover:bg-[#07574c]">
+            Aceptar
+          </button>
+          <button type="button" onClick={() => choose("denied")}
+            className="min-h-10 rounded-lg border border-slate-300 px-3 hover:bg-slate-50">
+            Rechazar
+          </button>
+        </div>
+      </form>
     </aside>
   );
 }

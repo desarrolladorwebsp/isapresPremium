@@ -8,6 +8,8 @@ En portada, el servidor comprueba el identificador devuelto por `registerLeadCli
 
 ## Meta Pixel · adquisición e intención comercial
 
+El aviso recuerda la elección durante 180 días, salvo que se borren las cookies. **Aceptar** habilita la medición interna. Para autorizar además el píxel, abre **Personalizar**, marca **Medir anuncios con Meta Pixel** y pulsa **Aceptar**. **Rechazar** desactiva ambas mediciones. Puedes cambiar la elección desde **Privacidad y medición**. Las siguientes visitas aplican la elección automáticamente.
+
 Un único píxel web con consentimiento publicitario. En el Administrador de eventos elige **Isapres Premium - Web → Probar eventos**. El panel interno muestra actividad del sitio. La recepción y la atribución publicitaria se comprueban en Meta.
 
 | Evento | Disparador | Alcance de esta versión |
