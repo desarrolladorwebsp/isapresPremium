@@ -34,6 +34,9 @@ async function test() {
   ga.syncGooglePage();
   ga.trackGoogle("Lead");
   assert.equal(scripts.length, 1);
+  assert.equal(browser.dataLayer[0][0], "set");
+  assert.equal(browser.dataLayer[0][1].send_page_view, false);
+  assert.equal(browser.dataLayer.filter(row => row[0] === "config").length, 1);
   assert.deepEqual(browser.dataLayer.filter(row => row[0] === "event").map(row => row[1]),
     ["page_view", "quote_click", "page_view", "generate_lead"]);
   assert.doesNotMatch(JSON.stringify(browser.dataLayer), /private|secret|email|ejecutivos/);

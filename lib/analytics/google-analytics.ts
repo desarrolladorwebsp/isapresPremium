@@ -64,10 +64,14 @@ export function syncGooglePage() {
     cookie_prefix: "ispga", cookie_domain: "none", cookie_expires: 15552000,
   };
   Reflect.set(window, `ga-disable-${id}`, false);
+  // The tag can initialize its destination on the js command, before config.
+  // Set page privacy and disable automatic views before that first command.
+  tag("set", fields);
   if (!loaded) {
     tag("consent", "default", { analytics_storage: "granted", ad_storage: "denied",
       ad_personalization: "denied", ad_user_data: "denied" });
     tag("js", new Date());
+    tag("config", id, fields);
     const script = document.createElement("script");
     script.async = true;
     script.referrerPolicy = "no-referrer";
@@ -75,7 +79,6 @@ export function syncGooglePage() {
     document.head.appendChild(script);
     loaded = true;
   }
-  tag("config", id, fields);
   current = page;
   trackGoogle("PageView");
 }
