@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { ShieldCheck, X } from "lucide-react";
+import { googleAvailable, setGoogleConsent, syncGooglePage, stopGoogle } from "@/lib/analytics/google-analytics";
 import Link from "next/link";
 import { getJourneyPage } from "@/lib/analytics/journey";
 import {
@@ -55,6 +56,18 @@ export function WebsiteJourney() {
       counted.current = pathname;
     }
   }, [ready, page, pathname]);
+
+  useEffect(() => {
+    if (ready) syncGooglePage();
+  }, [ready, pathname, choice, settings]);
+
+  useEffect(() => {
+    window.addEventListener("focus", syncGooglePage);
+    return () => {
+      window.removeEventListener("focus", syncGooglePage);
+      stopGoogle();
+    };
+  }, []);
 
   const lastViewed = useRef<string | null>(null);
 
@@ -144,7 +157,8 @@ export function WebsiteJourney() {
     };
   }, [ready, page]);
 
-  function choose(next: ConsentChoice) {
+  function choose(next: ConsentChoice, google = false) {
+    setGoogleConsent(google);
     writeJourneyConsent(next);
     const reload = next !== "marketing" && stopMetaPixel();
     window.dispatchEvent(new Event(CONSENT_CHANGED));
@@ -154,6 +168,7 @@ export function WebsiteJourney() {
 
   if (!ready || !page) return null;
 
+  const withGoogle = googleAvailable();
   const withMeta = metaPixelAvailable();
   if (!visible) {
     return (
@@ -179,12 +194,13 @@ export function WebsiteJourney() {
           </h2>
           <p id="journey-copy" className="leading-relaxed">
             Siempre contamos acciones sin identificarte. Al aceptar, nos permites medir tu recorrido
+            {withGoogle && " con Google Analytics"}
             {withMeta && " y usar Meta Pixel para medir anuncios en Nosotros y Empresas"}.
             La medición excluye tus respuestas.
           </p>
           <div className="mt-1 flex flex-wrap items-start gap-x-4 text-xs text-[#0a6b5e]">
             <Link href="/politicas" className="py-2 underline underline-offset-2">Privacidad</Link>
-            {withMeta && (
+            {(withMeta || withGoogle) && (
               <details open={settings === true || choice === "marketing"} className="flex-1">
                 <summary className="cursor-pointer py-2 underline underline-offset-2">Personalizar</summary>
                 <button type="button" onClick={() => choose("analytics")}
@@ -196,7 +212,7 @@ export function WebsiteJourney() {
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2 font-semibold sm:grid-cols-1">
-          <button type="button" onClick={() => choose(withMeta ? "marketing" : "analytics")} className="min-h-11 rounded-lg bg-[#0a6b5e] px-3 text-white hover:bg-[#07574c]">
+          <button type="button" onClick={() => choose(withMeta ? "marketing" : "analytics", withGoogle)} className="min-h-11 rounded-lg bg-[#0a6b5e] px-3 text-white hover:bg-[#07574c]">
             Aceptar
           </button>
           <button type="button" onClick={() => choose("denied")}

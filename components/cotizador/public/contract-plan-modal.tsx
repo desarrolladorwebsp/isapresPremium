@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { trackGoogle } from "@/lib/analytics/google-analytics";
 import { journeyRequestHeaders, trackJourney } from "@/lib/analytics/journey-client";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
@@ -361,6 +362,9 @@ export function ContractPlanModal({
         } | null;
         throw new Error(body?.error ?? "No se pudo enviar la solicitud.");
       }
+
+      const saved = await response.json().catch(() => null);
+      if (saved?.userId) trackGoogle("Lead");
 
       try {
         await notifyCotizacionByEmail({

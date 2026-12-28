@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { trackMetaAction } from "@/lib/analytics/meta-pixel";
+import { trackGoogle } from "@/lib/analytics/google-analytics";
 import { journeyRequestHeaders, trackJourney } from "@/lib/analytics/journey-client";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
@@ -269,7 +270,10 @@ export function CotizadorForm() {
         );
       }
 
-      if (result.crmSaved === true) trackMetaAction("Lead");
+      if (result.crmSaved === true) {
+        trackGoogle("Lead");
+        trackMetaAction("Lead");
+      }
       setCurrentStep(4);
     } catch (error) {
       trackJourney("SubmitError", "home");

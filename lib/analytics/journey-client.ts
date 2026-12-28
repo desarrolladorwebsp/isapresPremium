@@ -5,6 +5,8 @@ import {
   isJourneyId, journeySources, SESSION_IDLE_MS, type BrowserEvent, type JourneyForm, type JourneySource,
 } from "./journey";
 
+import { trackGoogle } from "./google-analytics";
+
 const SESSION_KEY = "isp_journey_session";
 
 function setSessionCookie(value: string, seconds: number) {
@@ -95,6 +97,7 @@ export function journeyRequestHeaders(): Record<string, string> {
 export function trackJourney(event: BrowserEvent, form?: JourneyForm) {
   countJourney(event);
   trackSession(event, form);
+  trackGoogle(event);
 }
 
 export function countJourney(event: BrowserEvent) {

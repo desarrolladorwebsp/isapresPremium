@@ -12,6 +12,15 @@ Desde el 26 de diciembre de 2026 se cuentan los 18 tipos de acciones por día de
 
 Los totales incluyen repeticiones y las acciones de sesiones autorizadas. No sumar ambos bloques ni deducir personas únicas o abandonos individuales de los totales. Los conteos comienzan con el despliegue y pueden faltar acciones por bloqueadores o problemas de red.
 
+## Google Analytics 4
+
+Se retiró Vercel Web Analytics. La integración en `lib/analytics/google-analytics.ts` se activa solo con `NEXT_PUBLIC_GA4_MEASUREMENT_ID` válido en producción y una aceptación que menciona Google Analytics. Mantener desactivada la medición mejorada del flujo web para evitar duplicados y capturas automáticas. Se excluyen los marcos, las fichas de Isapres y las áreas privadas. Solo se envían rutas públicas sin parámetros, títulos genéricos y eventos sin respuestas ni identificadores del CRM. Publicidad de Google y Google Signals desactivados en la etiqueta.
+
+- Vistas y clics mediante `page_view`, `quote_click`, `contact_click` y `schedule_click`.
+- Formularios mediante `journey_start`, `step_1_complete`, `step_2_complete`, `submission_attempt` y `submission_error`.
+- `generate_lead` requiere confirmación del CRM en portada o usuario asociado a la cotización guardada. Contrastar con el CRM, porque un bloqueo del navegador puede impedir el envío.
+- Solo medición interna y Rechazar desactivan Google. La autorización anterior de Meta por sí sola no concede permiso para GA4. Revisar Informes → Tiempo real y probar con `node --import tsx scripts/test-ga4.ts`.
+
 ## Meta Pixel · adquisición e intención comercial
 
 El aviso recuerda la elección durante 180 días, salvo que se borren las cookies. **Aceptar** habilita el recorrido por sesión y autoriza Meta Pixel en las páginas permitidas si está configurado. **Personalizar → Solo medición interna** guarda el recorrido sin autorizar el píxel. Se respetan las preferencias anteriores. **Rechazar** desactiva la sesión y Meta. Cerrar conserva la preferencia previa. Puedes cambiar la elección desde **Privacidad y medición**. Las siguientes visitas aplican la elección automáticamente.
