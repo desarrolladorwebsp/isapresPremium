@@ -7,7 +7,7 @@ export function WhatsAppFloat() {
   const whatsappUrl = getWhatsAppUrl(WHATSAPP_FLOAT_MESSAGE);
 
   return (
-    <div className="fixed bottom-6 right-6 z-[70] sm:bottom-8 sm:right-8">
+    <div className="fixed max-[900px]:mb-[calc(var(--journey-space,0px)_+_env(safe-area-inset-bottom))] bottom-6 right-6 z-[70] sm:bottom-8 sm:right-8">
       <span
         className="whatsapp-pulse absolute inset-0 rounded-full bg-[#25D366] motion-reduce:hidden"
         aria-hidden="true"

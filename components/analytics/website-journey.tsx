@@ -49,8 +49,16 @@ export function WebsiteJourney() {
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!visible || !dialog) return;
-    dialog.showModal();
-    return () => dialog.close();
+    // Reserve room to scroll the footer into view, including when Personalizar expands.
+    const root = document.documentElement;
+    const resize = () => root.style.setProperty("--journey-space", dialog.offsetHeight + "px");
+    const observer = new ResizeObserver(resize);
+    observer.observe(dialog);
+    resize();
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--journey-space");
+    };
   }, [visible]);
 
   useEffect(() => {
@@ -185,47 +193,55 @@ export function WebsiteJourney() {
   }
 
   return (
-    <dialog ref={dialogRef} aria-labelledby="journey-title" aria-describedby="journey-copy"
-      onCancel={() => settings ? setSettings(false) : choose("denied")}
-      className="fixed inset-0 m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-2xl bg-white p-0 text-sm text-slate-800 shadow-2xl backdrop:bg-slate-950/40">
-      {settings && <button type="button" aria-label="Cerrar sin cambiar preferencias" onClick={() => setSettings(false)}
-        className="absolute right-1 top-1 grid size-10 place-items-center rounded-full hover:bg-slate-100">
-        <X size={18} />
-      </button>}
-      <div className="grid gap-3 p-5 sm:grid-cols-[1fr_8.5rem] sm:items-center sm:gap-6 sm:p-7 sm:pr-11">
-        <div>
-          <h2 id="journey-title" className="mb-2 flex items-center gap-2 pr-5 text-lg font-semibold leading-tight text-[#0a6b5e]">
-            <ShieldCheck className="shrink-0" /> Ayúdanos a mejorar tu experiencia
-          </h2>
-          <p id="journey-copy" className="leading-relaxed">
-            Contamos acciones sin identificarte. Al aceptar, permites usar cookies para medir tu recorrido
-            {withGoogle && " con Google Analytics"}
-            {withMeta && " y usar Meta Pixel para medir anuncios en Nosotros y Empresas"}.
-            La medición excluye tus respuestas.
-          </p>
-          <div className="mt-1 flex flex-wrap items-start gap-x-4 text-xs text-[#0a6b5e]">
-            <Link href="/politicas" className="py-2 underline underline-offset-2">Privacidad</Link>
-            {(withMeta || withGoogle) && (
-              <details open={settings === true || choice === "marketing"} className="flex-1">
-                <summary className="cursor-pointer py-2 underline underline-offset-2">Personalizar</summary>
-                <button type="button" onClick={() => choose("analytics")}
-                  className="mb-1 min-h-10 rounded-lg border border-slate-300 px-3 font-semibold hover:bg-slate-50">
-                  Solo medición interna
-                </button>
-              </details>
-            )}
+    <>
+      <div aria-hidden="true" className="shrink-0 h-[calc(var(--journey-space,0px)_+_2rem_+_env(safe-area-inset-bottom))]" />
+      <dialog open ref={dialogRef} aria-labelledby="journey-title" aria-describedby="journey-copy"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            if (settings) setSettings(false);
+            else choose("denied");
+          }
+        }}
+        className="fixed inset-x-0 top-auto bottom-[calc(0.75rem_+_env(safe-area-inset-bottom))] z-[60] mx-auto my-0 max-h-[65dvh] w-[calc(100%_-_1.5rem)] max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-sm text-slate-800 shadow-[0_4px_28px_rgba(15,23,42,0.2)]">
+        {settings && <button type="button" aria-label="Cerrar sin cambiar preferencias" onClick={() => setSettings(false)}
+          className="absolute right-1 top-1 grid size-10 place-items-center rounded-full hover:bg-slate-100">
+          <X size={18} />
+        </button>}
+        <div className="grid gap-2 p-4 sm:grid-cols-[1fr_8.5rem] sm:items-center sm:gap-5 sm:p-5 sm:pr-10">
+          <div>
+            <h2 id="journey-title" className="mb-2 flex items-center gap-2 pr-5 text-lg font-semibold leading-tight text-[#0a6b5e]">
+              <ShieldCheck className="shrink-0" /> Ayúdanos a mejorar tu experiencia
+            </h2>
+            <p id="journey-copy" className="leading-5">
+              Contamos acciones sin identificarte. Al aceptar, permites usar cookies para medir tu recorrido
+              {withGoogle && " con Google Analytics"}
+              {withMeta && " y usar Meta Pixel para medir anuncios en Nosotros y Empresas"}.
+              La medición excluye tus respuestas.
+            </p>
+            <div className="mt-1 flex flex-wrap items-start gap-x-4 text-xs text-[#0a6b5e]">
+              <Link href="/politicas" className="py-2 underline underline-offset-2">Privacidad</Link>
+              {(withMeta || withGoogle) && (
+                <details open={settings === true || choice === "marketing"} className="flex-1">
+                  <summary className="cursor-pointer py-2 underline underline-offset-2">Personalizar</summary>
+                  <button type="button" onClick={() => choose("analytics")}
+                    className="mb-1 min-h-10 rounded-lg border border-slate-300 px-3 font-semibold hover:bg-slate-50">
+                    Solo medición interna
+                  </button>
+                </details>
+              )}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 font-semibold sm:grid-cols-1">
+            <button type="button" onClick={() => choose(withMeta ? "marketing" : "analytics", withGoogle)} className="min-h-11 rounded-lg bg-[#0a6b5e] px-3 text-white hover:bg-[#07574c]">
+              Aceptar
+            </button>
+            <button type="button" onClick={() => choose("denied")}
+              className="min-h-11 rounded-lg border border-slate-300 px-3 hover:bg-slate-50">
+              Rechazar
+            </button>
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-2 font-semibold sm:grid-cols-1">
-          <button type="button" onClick={() => choose(withMeta ? "marketing" : "analytics", withGoogle)} className="min-h-11 rounded-lg bg-[#0a6b5e] px-3 text-white hover:bg-[#07574c]">
-            Aceptar
-          </button>
-          <button type="button" onClick={() => choose("denied")}
-            className="min-h-11 rounded-lg border border-slate-300 px-3 hover:bg-slate-50">
-            Rechazar
-          </button>
-        </div>
-      </div>
-    </dialog>
+      </dialog>
+    </>
   );
 }
