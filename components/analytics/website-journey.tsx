@@ -207,22 +207,20 @@ export function WebsiteJourney() {
           className="absolute right-1 top-1 grid size-10 place-items-center rounded-full hover:bg-slate-100">
           <X size={18} />
         </button>}
-        <div className="grid gap-2 p-4 sm:grid-cols-[1fr_8.5rem] sm:items-center sm:gap-5 sm:p-5 sm:pr-10">
+        <div className="grid gap-1 px-3 py-2.5 sm:grid-cols-[1fr_8rem] sm:items-center sm:gap-4 sm:px-4 sm:py-3 sm:pr-10">
           <div>
-            <h2 id="journey-title" className="mb-2 flex items-center gap-2 pr-5 text-lg font-semibold leading-tight text-[#0a6b5e]">
-              <ShieldCheck className="shrink-0" /> Ayúdanos a mejorar tu experiencia
+            <h2 id="journey-title" className="mb-1 flex items-center gap-1.5 pr-6 text-sm font-semibold leading-5 text-[#0a6b5e] sm:text-base">
+              <ShieldCheck size={17} className="shrink-0" /> Cookies para mejorar tu experiencia
             </h2>
-            <p id="journey-copy" className="leading-5">
-              Contamos acciones sin identificarte. Al aceptar, permites usar cookies para medir tu recorrido
-              {withGoogle && " con Google Analytics"}
-              {withMeta && " y usar Meta Pixel para medir anuncios en Nosotros y Empresas"}.
-              La medición excluye tus respuestas.
+            <p id="journey-copy" className="text-[13px] leading-[18px] sm:text-sm">
+              Al aceptar, medimos la navegación{withGoogle && " con Google Analytics"}
+              {withMeta && " y los anuncios con Meta Pixel"}. No incluimos tus respuestas.
             </p>
-            <div className="mt-1 flex flex-wrap items-start gap-x-4 text-xs text-[#0a6b5e]">
-              <Link href="/politicas" className="py-2 underline underline-offset-2">Privacidad</Link>
+            <div className="flex flex-wrap items-start gap-x-5 text-xs text-[#0a6b5e]">
+              <Link href="/politicas" className="py-1.5 underline underline-offset-2">Privacidad</Link>
               {(withMeta || withGoogle) && (
                 <details open={settings === true || choice === "marketing"} className="flex-1">
-                  <summary className="cursor-pointer py-2 underline underline-offset-2">Personalizar</summary>
+                  <summary className="cursor-pointer py-1.5 underline underline-offset-2">Personalizar</summary>
                   <button type="button" onClick={() => choose("analytics")}
                     className="mb-1 min-h-10 rounded-lg border border-slate-300 px-3 font-semibold hover:bg-slate-50">
                     Solo medición interna
