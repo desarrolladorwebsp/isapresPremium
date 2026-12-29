@@ -32,6 +32,18 @@ function serverConsentSnapshot() {
   return "pending" as const;
 }
 
+const OPEN_SETTINGS = "isp:open-journey-settings";
+
+export function PrivacySettingsButton() {
+  return (
+    <button type="button" aria-haspopup="dialog"
+      onClick={() => window.dispatchEvent(new Event(OPEN_SETTINGS))}
+      className="mt-4 min-h-11 rounded-lg border border-brand-green px-4 text-sm font-semibold text-brand-green hover:bg-zinc-50">
+      Privacidad y medición
+    </button>
+  );
+}
+
 export function WebsiteJourney() {
   const pathname = usePathname();
   const page = getJourneyPage(pathname ?? "");
@@ -44,11 +56,20 @@ export function WebsiteJourney() {
     const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
     return isNewJourneyVisit(navigation?.type, document.referrer, location.origin);
   });
-  const visible = ready && !!page && (settings ?? (!choice || (choice === "denied" && newVisit)));
+  const policy = pathname === "/politicas";
+  useEffect(() => {
+    if (!policy) return;
+    const open = () => setSettings(true);
+    window.addEventListener(OPEN_SETTINGS, open);
+    return () => window.removeEventListener(OPEN_SETTINGS, open);
+  }, [policy]);
+  const visible = ready && (policy ? settings === true :
+    !!page && settings !== false && (!choice || (choice === "denied" && newVisit)));
   const counted = useRef<string | null>(null);
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!visible || !dialog) return;
+    if (policy) dialog.querySelector("button")?.focus({ preventScroll: true });
     // Reserve room to scroll the footer into view, including when Personalizar expands.
     const root = document.documentElement;
     const resize = () => root.style.setProperty("--journey-space", dialog.offsetHeight + "px");
@@ -59,7 +80,7 @@ export function WebsiteJourney() {
       observer.disconnect();
       root.style.removeProperty("--journey-space");
     };
-  }, [visible]);
+  }, [visible, policy]);
 
   useEffect(() => {
     if (!ready || !page) {
@@ -179,31 +200,22 @@ export function WebsiteJourney() {
     if (reload) location.reload();
   }
 
-  if (!ready || !page) return null;
+  if (!visible) return null;
 
   const withGoogle = googleAvailable();
   const withMeta = metaPixelAvailable();
-  if (!visible) {
-    return (
-      <button type="button" onClick={() => setSettings(true)}
-        className="fixed bottom-2 left-1/2 -translate-x-1/2 z-40 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 shadow-sm">
-        Privacidad y medición
-      </button>
-    );
-  }
-
   return (
     <>
       <div aria-hidden="true" className="shrink-0 h-[calc(var(--journey-space,0px)_+_2rem_+_env(safe-area-inset-bottom))]" />
       <dialog open ref={dialogRef} aria-labelledby="journey-title" aria-describedby="journey-copy"
         onKeyDown={(event) => {
           if (event.key === "Escape") {
-            if (settings) setSettings(false);
+            if (policy) setSettings(null);
             else choose("denied");
           }
         }}
         className="fixed inset-x-0 top-auto bottom-[calc(0.75rem_+_env(safe-area-inset-bottom))] z-[60] mx-auto my-0 max-h-[65dvh] w-[calc(100%_-_1.5rem)] max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-sm text-slate-800 shadow-[0_4px_28px_rgba(15,23,42,0.2)]">
-        {settings && <button type="button" aria-label="Cerrar sin cambiar preferencias" onClick={() => setSettings(false)}
+        {policy && <button type="button" aria-label="Cerrar sin cambiar preferencias" onClick={() => setSettings(null)}
           className="absolute right-1 top-1 grid size-10 place-items-center rounded-full hover:bg-slate-100">
           <X size={18} />
         </button>}
@@ -217,9 +229,9 @@ export function WebsiteJourney() {
               {withMeta && " y los anuncios con Meta Pixel"}. No incluimos tus respuestas.
             </p>
             <div className="flex flex-wrap items-start gap-x-5 text-xs text-[#0a6b5e]">
-              <Link href="/politicas" className="py-1.5 underline underline-offset-2">Privacidad</Link>
+              {!policy && <Link href="/politicas" className="py-1.5 underline underline-offset-2">Privacidad</Link>}
               {(withMeta || withGoogle) && (
-                <details open={settings === true || choice === "marketing"} className="flex-1">
+                <details open={policy || choice === "marketing"} className="flex-1">
                   <summary className="cursor-pointer py-1.5 underline underline-offset-2">Personalizar</summary>
                   <button type="button" onClick={() => choose("analytics")}
                     className="mb-1 min-h-10 rounded-lg border border-slate-300 px-3 font-semibold hover:bg-slate-50">

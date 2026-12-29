@@ -1,3 +1,4 @@
+import { PrivacySettingsButton } from "@/components/analytics/website-journey";
 import type { Metadata } from "next";
 import { siteConfig } from "@/constants/site";
 import { createPageMetadata } from "@/constants/seo";
@@ -27,7 +28,8 @@ const SECTIONS = [
   },
   {
     title: "6. Cookies y retiro del consentimiento",
-    body: "Guardamos tu aceptación en este navegador durante 180 días, salvo que borres las cookies antes. Si rechazas, respetamos tu decisión durante la visita y volvemos a preguntarte cuando ingreses de nuevo. Puedes retirar tu permiso en cualquier momento desde la portada. Abre «Privacidad y medición» y pulsa «Rechazar». Si usas varios navegadores o dispositivos, repite el cambio en cada uno.",
+    preferences: true,
+    body: "Guardamos tu aceptación en este navegador durante 180 días, salvo que borres las cookies antes. Si rechazas, respetamos tu decisión durante la visita y volvemos a preguntarte cuando ingreses de nuevo. Puedes retirar tu permiso en cualquier momento desde esta página. Pulsa «Privacidad y medición» y luego «Rechazar». Si usas varios navegadores o dispositivos, repite el cambio en cada uno.",
   },
   {
     title: "7. Cambios a esta política",
@@ -60,6 +62,7 @@ export default function PoliticasPage() {
               <p className="mt-2 text-base leading-relaxed text-zinc-600">
                 {section.body}
               </p>
+              {"preferences" in section && <PrivacySettingsButton />}
             </div>
           ))}
         </div>
