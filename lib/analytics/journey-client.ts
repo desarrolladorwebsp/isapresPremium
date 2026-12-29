@@ -22,9 +22,14 @@ export function readJourneyConsent(): ConsentChoice | null {
   return value === "analytics" || value === "marketing" || value === "denied" ? value : null;
 }
 
+export function isNewJourneyVisit(type: string | undefined, referrer: string, origin: string) {
+  if (type !== "navigate") return false;
+  return !referrer || new URL(referrer).origin !== origin;
+}
+
 export function writeJourneyConsent(choice: ConsentChoice) {
   document.cookie = CONSENT_COOKIE + "=" + choice +
-    "; Path=/; Max-Age=15552000; SameSite=Lax" +
+    (choice === "denied" ? "" : "; Max-Age=15552000") + "; Path=/; SameSite=Lax" +
     (location.protocol === "https:" ? "; Secure" : "");
   if (choice === "denied") {
     setSessionCookie("", 0);

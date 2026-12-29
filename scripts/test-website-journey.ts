@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { CONSENT_COOKIE, getJourneyPage, hasJourneyConsent, confirmedJourneyLead, SESSION_HEADER } from "../lib/analytics/journey";
 import { dailyEventSchema, publicJourneyEventSchema } from "../lib/analytics/journey-schema";
-import { journeyRequestHeaders, trackJourney, writeJourneyConsent } from "../lib/analytics/journey-client";
+import { isNewJourneyVisit, journeyRequestHeaders, trackJourney, writeJourneyConsent } from "../lib/analytics/journey-client";
 
 const id = randomUUID();
 const sessionId = randomUUID();
@@ -26,10 +26,18 @@ assert.notEqual(confirmedJourneyLead(leadHeaders, "home")?.id, confirmedJourneyL
 leadHeaders.set("cookie", `${CONSENT_COOKIE}=denied`);
 assert.equal(confirmedJourneyLead(leadHeaders, "home"), null);
 
+const origin = "https://isaprespremium.cl";
+assert(isNewJourneyVisit("navigate", "", origin));
+assert(isNewJourneyVisit("navigate", "https://example.org/", origin));
+assert(!isNewJourneyVisit("navigate", origin + "/nosotros", origin));
+assert(!isNewJourneyVisit("reload", "", origin));
+assert(!isNewJourneyVisit("back_forward", "", origin));
+let preference = "";
 const cookies = new Map<string, string>();
 const fakeDocument = {
   get cookie() { return Array.from(cookies, ([name, value]) => name + "=" + value).join("; "); },
   set cookie(input: string) {
+    if (input.startsWith(CONSENT_COOKIE + "=")) preference = input;
     const [name, value] = input.split(";")[0].split("=");
     if (value) cookies.set(name, value);
     else cookies.delete(name);
@@ -94,11 +102,15 @@ for (const [query, channel] of [
   ["?utm_source=google", "search"], ["?utm_source=whatsapp", "whatsapp"],
   ["?fbclid=example", "meta"], ["?utm_source=test", "other_campaign"], ["", "direct"],
 ]) {
+  writeJourneyConsent("marketing");
+  assert(preference.includes("Max-Age=15552000"));
   writeJourneyConsent("denied");
+  assert(!/Expires|Max-Age/i.test(preference));
   assert(!cookies.has("isp_journey_session"));
   fakeDocument.referrer = "";
   Object.defineProperty(globalThis, "location", { value: new URL("https://isaprespremium.cl/" + query) });
   writeJourneyConsent("analytics");
+  assert(preference.includes("Max-Age=15552000"));
   assert.equal(journeyRequestHeaders()["x-journey-source"], channel);
 }
 console.log("Website journey: consent, session, source, payload privacy and event allowlist OK");

@@ -7,7 +7,7 @@ import { googleAvailable, setGoogleConsent, syncGooglePage, stopGoogle } from "@
 import Link from "next/link";
 import { getJourneyPage } from "@/lib/analytics/journey";
 import {
-  countJourney, trackSession, readJourneyConsent, trackJourney, writeJourneyConsent, type ConsentChoice,
+  isNewJourneyVisit, countJourney, trackSession, readJourneyConsent, trackJourney, writeJourneyConsent, type ConsentChoice,
 } from "@/lib/analytics/journey-client";
 import {
   metaPixelAvailable, metaPixelIsActive, startMetaPixel, stopMetaPixel, isMetaDocumentCurrent, trackMetaAction,
@@ -39,7 +39,12 @@ export function WebsiteJourney() {
   const ready = choice !== "pending" && choice !== "unavailable";
   const [settings, setSettings] = useState<boolean | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const visible = ready && !!page && (settings ?? !choice);
+  const [newVisit] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    return isNewJourneyVisit(navigation?.type, document.referrer, location.origin);
+  });
+  const visible = ready && !!page && (settings ?? (!choice || (choice === "denied" && newVisit)));
   const counted = useRef<string | null>(null);
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -181,19 +186,19 @@ export function WebsiteJourney() {
 
   return (
     <dialog ref={dialogRef} aria-labelledby="journey-title" aria-describedby="journey-copy"
-      onCancel={() => setSettings(false)}
+      onCancel={() => settings ? setSettings(false) : choose("denied")}
       className="fixed inset-0 m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-2xl bg-white p-0 text-sm text-slate-800 shadow-2xl backdrop:bg-slate-950/40">
-      <button type="button" aria-label="Cerrar sin cambiar preferencias" onClick={() => setSettings(false)}
+      {settings && <button type="button" aria-label="Cerrar sin cambiar preferencias" onClick={() => setSettings(false)}
         className="absolute right-1 top-1 grid size-10 place-items-center rounded-full hover:bg-slate-100">
         <X size={18} />
-      </button>
+      </button>}
       <div className="grid gap-3 p-5 sm:grid-cols-[1fr_8.5rem] sm:items-center sm:gap-6 sm:p-7 sm:pr-11">
         <div>
           <h2 id="journey-title" className="mb-2 flex items-center gap-2 pr-5 text-lg font-semibold leading-tight text-[#0a6b5e]">
             <ShieldCheck className="shrink-0" /> Ayúdanos a mejorar tu experiencia
           </h2>
           <p id="journey-copy" className="leading-relaxed">
-            Siempre contamos acciones sin identificarte. Al aceptar, nos permites medir tu recorrido
+            Contamos acciones sin identificarte. Al aceptar, permites usar cookies para medir tu recorrido
             {withGoogle && " con Google Analytics"}
             {withMeta && " y usar Meta Pixel para medir anuncios en Nosotros y Empresas"}.
             La medición excluye tus respuestas.

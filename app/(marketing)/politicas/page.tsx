@@ -26,7 +26,11 @@ const SECTIONS = [
     body: "Siempre sumamos visitas, clics, pasos, errores y solicitudes en contadores diarios por categoría de página y acción, incluso si rechazas. Estos contadores no guardan IP, identificadores ni respuestas. La conexión web requiere una dirección IP y el alojamiento puede generar registros técnicos. Con tu autorización opcional registramos las páginas públicas visitadas, eventos del recorrido y la confirmación de solicitudes mediante un identificador aleatorio de sesión. No registramos el contenido de los formularios en esta medición. Puedes aceptar o rechazar el seguimiento por sesión y cambiar tu decisión desde Privacidad y medición. Al pulsar Aceptar autorizas la medición por sesión y el uso de Meta Pixel para medir anuncios en Nosotros y Empresas. Cuando el aviso menciona Google Analytics, Aceptar también autoriza sus cookies para medir visitas, clics, avances y solicitudes confirmadas. Google y Meta pueden recibir datos de conexión y del navegador. La medición no incluye respuestas de los formularios, detalles de planes ni identificadores del CRM. Para medir únicamente el recorrido en el sitio, elige Personalizar y luego Solo medición interna. Rechazar desactiva el seguimiento por sesión, Google Analytics y Meta Pixel.",
   },
   {
-    title: "6. Cambios a esta política",
+    title: "6. Cookies y retiro del consentimiento",
+    body: "Guardamos tu aceptación en este navegador durante 180 días, salvo que borres las cookies antes. Si rechazas, respetamos tu decisión durante la visita y volvemos a preguntarte cuando ingreses de nuevo. Puedes retirar tu permiso en cualquier momento desde la portada. Abre «Privacidad y medición» y pulsa «Rechazar». Si usas varios navegadores o dispositivos, repite el cambio en cada uno.",
+  },
+  {
+    title: "7. Cambios a esta política",
     body: "Esta política puede actualizarse periódicamente para reflejar mejoras en nuestros procesos o cambios normativos. Te recomendamos revisar esta página de tanto en tanto.",
   },
 ] as const;
@@ -62,7 +66,7 @@ export default function PoliticasPage() {
 
         <div className="mt-12 rounded-2xl bg-zinc-50 p-6 sm:p-8">
           <h2 className="text-h3 font-heading font-bold tracking-tight text-zinc-900">
-            ¿Tienes dudas sobre tus datos?
+            ¿Necesitas ayuda para retirar tu consentimiento?
           </h2>
           <p className="mt-2 text-base leading-relaxed text-zinc-600">
             Escríbenos a{" "}
@@ -72,7 +76,7 @@ export default function PoliticasPage() {
             >
               {siteConfig.contact.email}
             </a>{" "}
-            y con gusto resolveremos cualquier consulta.
+            para solicitar la baja o consultar sobre tus datos. Podemos orientarte para desactivar las cookies en tu navegador.
           </p>
         </div>
       </section>
