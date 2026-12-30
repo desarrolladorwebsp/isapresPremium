@@ -75,3 +75,23 @@ Con consentimiento de medición o publicidad, el sitio registra categorías en P
 ## Comprobación
 
 Ejecuta `node --import tsx scripts/test-website-journey.ts`, `node --import tsx scripts/test-website-journey-api.ts` y `node --import tsx scripts/test-meta-pixel-scope.ts`. Las pruebas simulan el píxel. En producción revisa en Meta cada evento por separado con consentimiento publicitario, y contrasta en el panel el primer lead legítimo de cada formulario.
+
+## Analítica de SmartPro
+
+Solo el servidor del despliegue de producción con SMARTPRO_ANALYTICS_SECRET y el origen
+https://isaprespremium.cl puede enviar a https://smartpro.cl/api/v1/analytics.
+La credencial es exclusiva de escritura y debe mantenerse como variable sensible del servidor.
+Retirarla en un nuevo despliegue o pausar la conexión desde SmartPro detiene el envío.
+Las vistas previas quedan desactivadas. La prueba local usa exclusivamente clave de prueba,
+NEXT_PUBLIC_SMARTPRO_LOCAL_PILOT=1 y servidores de bucle local.
+
+Se requieren consentimiento de medición, autorización isp_smartpro_v1 y coincidencia de sesión.
+Aceptar habilita el envío. Rechazar y Solo medición interna lo impiden. La medición de totales
+sin consentimiento permanece en el sitio. El adaptador no comparte los identificadores internos,
+los parámetros de búsqueda, los datos de contacto ni las respuestas del formulario.
+Cada sesión utiliza un seudónimo propio. Visitantes no indica personas únicas entre sesiones.
+
+El navegador solo origina interacciones. FormSubmitted indica intento. El servidor confirma
+form_submitted y lead una vez por sesión y formulario al recibir el resultado de guardado.
+El envío posterior a la respuesta admite un reintento con la misma clave de idempotencia.
+Una caída prolongada puede dejar eventos sin registrar. Probar con node --import tsx scripts/test-smartpro.ts.

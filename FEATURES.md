@@ -25,6 +25,7 @@ El tenant es de **marca**, no de datos. Isapres, planes, clínicas, coberturas y
 | Reseñas públicas | `GET /api/reviews/public`, modelo `PlanReview` |
 | SEO / JSON-LD | `lib/seo/` |
 | [Medición del recorrido y leads en CRM](docs/MEDICION-LEADS.md) | Equipo → Reportes → Analítica web. Totales diarios sin identificadores y, con consentimiento, embudos de portada y cotizador, canales, tiempos, abandono y errores. Aceptar autoriza la sesión, Google Analytics 4 cuando está configurado y Meta Pixel en rutas y eventos permitidos. Personalizar permite elegir solo medición interna. La aceptación dura 180 días y tras rechazar se consulta de nuevo en la siguiente entrada directa o externa. Implementación en `lib/analytics/`, `components/analytics/website-journey.tsx`, `/api/journey` y `/api/admin/journey`. |
+| [Analítica de SmartPro](docs/MEDICION-LEADS.md#analítica-de-smartpro) | Medición opcional de acciones y conversiones del sitio mediante la API firmada de SmartPro. La opción Solo medición interna excluye este envío. |
 
 ## Cotizador público y widget
 

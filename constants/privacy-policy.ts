@@ -5,7 +5,7 @@ import { SITE_CONTACT_EMAIL, SITE_NAME } from "@/lib/seo/site-config";
 export const privacyPolicyMeta = {
   path: "/politica-privacidad",
   title: "Política de Privacidad y Protección de Datos Personales",
-  lastUpdated: "2026-07-08",
+  lastUpdated: "2026-12-30",
   lawReference: "Ley N° 21.719 sobre Protección de Datos Personales",
   lawFullVigencyDate: "1 de diciembre de 2026",
 } as const;
@@ -118,6 +118,7 @@ export const privacyPolicySections = [
     paragraphs: [
       "Utilizamos cookies y tecnologías similares para recordar preferencias, medir audiencia y mejorar el funcionamiento del sitio. Puede configurar su navegador para bloquear o eliminar cookies; algunas funciones del cotizador podrían verse limitadas.",
       "La medición opcional del recorrido utiliza un identificador aleatorio de sesión y registra categorías de página, eventos y conversiones, sin contenido de los formularios. Puedes aceptar o rechazar desde Privacidad y medición. Si se habilita Meta Pixel en páginas autorizadas, requiere consentimiento publicitario independiente.",
+      "Si aceptas, nuestro servidor comunica a SmartPro el canal general de llegada, la categoría de página, acciones y confirmaciones de envío con identificadores seudónimos por sesión. No compartimos respuestas, términos de búsqueda, datos de contacto ni de salud en esta medición. SmartPro conserva el detalle por 12 meses y mantiene totales diarios sin identificadores. Puedes detener los próximos envíos eligiendo Solo medición interna o Rechazar en Privacidad y medición.",
     ],
   },
   {

@@ -1,3 +1,4 @@
+import { forwardToSmartPro } from "./smartpro";
 import { incrementDaily } from "./journey-counts";
 import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -25,6 +26,7 @@ export function scheduleJourneyResult(request: Request, form: JourneyForm, saved
       } catch {
         console.error("Website journey: could not record CRM outcome");
       }
+      await forwardToSmartPro(request.headers, result, true);
     });
   } catch {
     // Analytics must never fail a previously accepted commercial request.

@@ -24,7 +24,14 @@ function subscribeConsent(update: () => void) {
   };
 }
 
+const smartProAvailable = typeof window !== "undefined" && (
+  window.location.origin === "https://isaprespremium.cl" ||
+  (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_SMARTPRO_LOCAL_PILOT === "1")
+);
+
 function consentSnapshot() {
+  if (smartProAvailable && window.top === window && readJourneyConsent() !== "denied" &&
+      !document.cookie.split(";").some(c => /^isp_smartpro_v1=(allowed|off)$/.test(c.trim()))) return null;
   return window.top !== window ? "unavailable" as const : readJourneyConsent();
 }
 
@@ -191,7 +198,12 @@ export function WebsiteJourney() {
     };
   }, [ready, page]);
 
-  function choose(next: ConsentChoice, google = false) {
+  function choose(next: ConsentChoice, google = false, allowSmartPro = false) {
+    if (smartProAvailable) {
+      document.cookie = "isp_smartpro_v1=" + (allowSmartPro ? "allowed" : "off") + "; Path=/; SameSite=Strict" +
+        (next === "denied" ? "" : "; Max-Age=15552000") +
+        (location.protocol === "https:" ? "; Secure" : "");
+    }
     setGoogleConsent(google);
     writeJourneyConsent(next);
     const reload = next !== "marketing" && stopMetaPixel();
@@ -227,10 +239,12 @@ export function WebsiteJourney() {
             <p id="journey-copy" className="text-[13px] leading-[18px] sm:text-sm">
               Al aceptar, medimos la navegación{withGoogle && " con Google Analytics"}
               {withMeta && " y los anuncios con Meta Pixel"}. No incluimos tus respuestas.
+              {smartProAvailable &&
+                " Al aceptar, compartimos con SmartPro el canal de llegada y las acciones de esta sesión para medir resultados. En Personalizar puedes elegir solo medición interna."}
             </p>
             <div className="flex flex-wrap items-start gap-x-5 text-xs text-[#0a6b5e]">
               {!policy && <Link href="/politicas" className="py-1.5 underline underline-offset-2">Privacidad</Link>}
-              {(withMeta || withGoogle) && (
+              {(withMeta || withGoogle || smartProAvailable) && (
                 <details open={policy || choice === "marketing"} className="flex-1">
                   <summary className="cursor-pointer py-1.5 underline underline-offset-2">Personalizar</summary>
                   <button type="button" onClick={() => choose("analytics")}
@@ -242,7 +256,7 @@ export function WebsiteJourney() {
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2 font-semibold sm:grid-cols-1">
-            <button type="button" onClick={() => choose(withMeta ? "marketing" : "analytics", withGoogle)} className="min-h-11 rounded-lg bg-[#0a6b5e] px-3 text-white hover:bg-[#07574c]">
+            <button type="button" onClick={() => choose(withMeta ? "marketing" : "analytics", withGoogle, smartProAvailable)} className="min-h-11 rounded-lg bg-[#0a6b5e] px-3 text-white hover:bg-[#07574c]">
               Aceptar
             </button>
             <button type="button" onClick={() => choose("denied")}
