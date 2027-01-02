@@ -79,6 +79,9 @@ export function WebsiteJourneyReport() {
     },
   });
 
+  const views = data?.events.filter(row => row.event === "PageView") ?? [];
+  const uniqueViews = views.reduce((sum, row) => sum + row.sessions, 0);
+
   return (
     <section className="space-y-4 rounded-2xl border border-border bg-white p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -110,11 +113,12 @@ export function WebsiteJourneyReport() {
             </dl>
           </details>
           <h3 className="text-sm font-semibold text-primary-dark">Recorrido de sesiones con consentimiento</h3>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {[
               ["Sesiones medidas", fmt(data.sessions)],
+              ["Vistas únicas por sesión", fmt(uniqueViews)],
               ["Sesiones con lead en CRM", fmt(data.convertedSessions)],
-              ["Tasa de conversión", percent(data.convertedSessions, data.sessions)],
+              ["Conversión a lead por sesión", percent(data.convertedSessions, data.sessions)],
             ].map(([label, value]) => (
               <div key={label} className="rounded-xl bg-bg-layout p-3">
                 <p className="text-xs text-muted">{label}</p>
@@ -122,6 +126,10 @@ export function WebsiteJourneyReport() {
               </div>
             ))}
           </div>
+          <p className="text-xs text-muted">
+            Cada página cuenta una vez por sesión, aunque se recargue o se visite de nuevo.
+            Una sesión puede incluir varias páginas. Para consultar usuarios únicos del período, usa «Total de usuarios» en GA4.
+          </p>
           {data.sessions === 0 && <p className="text-sm text-muted">Aún no hay sesiones medidas en este período.</p>}
           <div className="grid gap-4 lg:grid-cols-2">
             {stages.map(({ title, form, events }) => (
@@ -184,10 +192,12 @@ export function WebsiteJourneyReport() {
           </div>
           <div className="grid gap-4 text-sm lg:grid-cols-2">
             <div className="space-y-2">
-              <h3 className="font-semibold text-primary-dark">Páginas visitadas</h3>
-              {data.events.filter((row) => row.event === "PageView").map((row) => (
+              <h3 className="font-semibold text-primary-dark">Páginas visitadas con permiso</h3>
+              {views.map((row) => (
                 <div key={row.page} className="flex justify-between border-b border-border/70 py-1.5">
-                  <span>{pageLabels[row.page] ?? row.page}</span><strong>{fmt(row.sessions)} sesiones</strong>
+                  <span>{pageLabels[row.page] ?? row.page}</span><strong>
+                    {fmt(row.sessions)} {row.sessions === 1 ? "única" : "únicas"} · {fmt(row.events)} {row.events === 1 ? "total" : "totales"}
+                  </strong>
                 </div>
               ))}
             </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { getSession } from "./journey-session";
+
 import { getJourneyPage, hasJourneyConsent, type JourneyEvent } from "./journey";
 
 const id = process.env.NEXT_PUBLIC_GA4_MEASUREMENT_ID?.trim() ?? "";
@@ -85,6 +87,10 @@ export function syncGooglePage() {
 
 export function trackGoogle(event: JourneyEvent) {
   if (!current || !Object.hasOwn(events, event) || !permitted() || current !== getJourneyPage(location.pathname)) return;
-  tag("event", events[event as keyof typeof events], { send_to: id, page_title: current,
-    page_location: location.origin + location.pathname, page_referrer: "" });
+  const fields = { send_to: id, page_title: current,
+    page_location: location.origin + location.pathname, page_referrer: "" };
+  tag("event", events[event as keyof typeof events], fields);
+  if (event === "PageView" && getSession("ga")?.firstView) {
+    tag("event", "unique_page_view", { ...fields });
+  }
 }

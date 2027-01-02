@@ -17,10 +17,10 @@ export async function GET(request: Request) {
     const events = await prisma.$queryRaw<
       { event: string; page: string; form: string | null; events: number; sessions: number }[]
     >`
-      SELECT event, page, form, COUNT(*)::int AS events,
+      SELECT event, page, CASE WHEN event = 'PageView' THEN NULL ELSE form END AS form, COUNT(*)::int AS events,
         COUNT(DISTINCT session_id)::int AS sessions
       FROM website_journey_events WHERE created_at >= ${since} AND created_at <= ${now}
-      GROUP BY event, page, form ORDER BY event, page, form
+      GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
     `;
     const funnel = await prisma.$queryRaw<FunnelRow[]>(funnelQuery(since, now));
     const sources = await prisma.$queryRaw<

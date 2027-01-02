@@ -1,18 +1,12 @@
 "use client";
 
 import {
-  CONSENT_COOKIE, SESSION_HEADER, getJourneyPage, hasJourneyConsent,
-  isJourneyId, journeySources, SESSION_IDLE_MS, type BrowserEvent, type JourneyForm, type JourneySource,
+  CONSENT_COOKIE, SESSION_HEADER, getJourneyPage, type BrowserEvent, type JourneyForm,
 } from "./journey";
 
 import { trackGoogle } from "./google-analytics";
 
-const SESSION_KEY = "isp_journey_session";
-
-function setSessionCookie(value: string, seconds: number) {
-  document.cookie = `${SESSION_KEY}=${value}; Path=/; Max-Age=${seconds}; SameSite=Lax` +
-    (location.protocol === "https:" ? "; Secure" : "");
-}
+import { clearSession, getSession } from "./journey-session";
 
 export type ConsentChoice = "analytics" | "marketing" | "denied";
 
@@ -32,65 +26,7 @@ export function writeJourneyConsent(choice: ConsentChoice) {
     (choice === "denied" ? "" : "; Max-Age=15552000") + "; Path=/; SameSite=Lax" +
     (location.protocol === "https:" ? "; Secure" : "");
   if (choice === "denied") {
-    setSessionCookie("", 0);
-  }
-}
-
-function getSource(): JourneySource {
-  // Keep only broad source categories. Never retain the referring URL or query.
-  const params = new URLSearchParams(location.search);
-  const source = params.get("utm_source")?.trim().toLowerCase() ?? "";
-  const medium = params.get("utm_medium")?.trim().toLowerCase() ?? "";
-  const paid = /^(paid|paid_social|paidsocial|paid-social|cpc|ppc|cpm|paid_search|display)$/.test(medium);
-  if (params.get("gclid") || params.get("gbraid") || params.get("wbraid")) return "google_ads";
-  if (/^(email|e-mail|newsletter)$/.test(medium)) return "email";
-  if (/^(whatsapp|wa)$/.test(source)) return "whatsapp";
-  if (/^(facebook|instagram|meta|fb|ig)$/.test(source)) {
-    if (paid) return "meta_ads";
-    if (source === "meta") return "meta";
-    return source === "instagram" || source === "ig" ? "instagram" : "facebook";
-  }
-  if (/^(google|bing|yahoo|duckduckgo)$/.test(source)) {
-    if (!paid) return "search";
-    return source === "google" ? "google_ads" : "paid_search";
-  }
-  if (/^(linkedin|tiktok|twitter|x|pinterest|youtube)$/.test(source) || medium.includes("social")) {
-    return paid ? "paid_social" : "social";
-  }
-  if (medium === "referral") return "referral";
-  if (medium === "organic") return "search";
-  if (source || medium) return "other_campaign";
-  let host = "";
-  try {
-    host = new URL(document.referrer).hostname;
-  } catch { /* Direct visits have no referrer. */ }
-  if (/(^|\.)instagram\.com$/.test(host)) return "instagram";
-  if (/(^|\.)(facebook\.com|fb\.com)$/.test(host)) return "facebook";
-  if (params.get("fbclid")) return "meta";
-  if (!host || host === location.hostname) return "direct";
-  if (/(^|\.)(whatsapp\.com|wa\.me)$/.test(host)) return "whatsapp";
-  if (/(^|\.)(tiktok\.com|linkedin\.com|youtube\.com|t\.co|x\.com)$/.test(host)) return "social";
-  if (/(^|\.)(google\.[a-z.]+|bing\.com|duckduckgo\.com|yahoo\.com)$/.test(host)) return "search";
-  return "referral";
-}
-
-function getSession() {
-  if (typeof window === "undefined" || window.top !== window ||
-      !getJourneyPage(location.pathname) || !hasJourneyConsent(document.cookie)) return null;
-  try {
-    // The public cotizador opens in a new tab. Keep first-touch attribution
-    // across tabs without putting any tracking identifiers into links.
-    const raw = document.cookie.split(";").map(part => part.trim())
-      .find(part => part.startsWith(SESSION_KEY + "="))?.slice(SESSION_KEY.length + 1);
-    const [storedId, storedSource] = (raw ?? "").split(".");
-    const source = journeySources.find(value => value === storedSource);
-    const session = isJourneyId(storedId) && source
-      ? { id: storedId, source }
-      : { id: crypto.randomUUID(), source: getSource() };
-    setSessionCookie(`${session.id}.${session.source}`, SESSION_IDLE_MS / 1000);
-    return session;
-  } catch {
-    return null;
+    clearSession();
   }
 }
 

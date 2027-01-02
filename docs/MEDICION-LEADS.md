@@ -12,10 +12,19 @@ Desde el 26 de diciembre de 2026 se cuentan los 18 tipos de acciones por día de
 
 Los totales incluyen repeticiones y las acciones de sesiones autorizadas. No sumar ambos bloques ni deducir personas únicas o abandonos individuales de los totales. Los conteos comienzan con el despliegue y pueden faltar acciones por bloqueadores o problemas de red.
 
+## Vistas únicas por página y sesión
+
+En Equipo → Reportes → Analítica web, «Páginas visitadas con permiso» compara vistas totales y únicas de las mismas sesiones. Cada categoría de página cuenta una vez por sesión en el período seleccionado. Todas las fichas de Isapre comparten categoría. El resumen suma las vistas únicas de las distintas páginas. Por ejemplo, abrir la portada, recargar tres veces, visitar el cotizador y volver a la portada genera 6 vistas, 2 únicas y 1 sesión. El reporte calcula estos valores también para el historial de sesiones disponible. Los conteos anónimos se conservan aparte.
+
+La cookie de sesión existente recuerda por separado qué páginas ya se midieron en GA4 y Meta. Se comparte entre pestañas y caduca tras 30 minutos sin actividad medida. Al rechazar se elimina. Cada herramienta exige su permiso y sus propias rutas habilitadas. Estos cambios externos rigen desde su publicación, sin modificar los datos anteriores.
+
+Para usuarios únicos consulta «Total de usuarios» en GA4 para todo el período. No sumes usuarios diarios. El mismo visitante puede aparecer en varios dispositivos. El sistema interno no crea un identificador entre sesiones.
+
 ## Google Analytics 4
 
 Se retiró Vercel Web Analytics. La integración en `lib/analytics/google-analytics.ts` se activa solo con `NEXT_PUBLIC_GA4_MEASUREMENT_ID` válido en producción y una aceptación que menciona Google Analytics. Mantener desactivada la medición mejorada del flujo web para evitar duplicados y capturas automáticas. Se excluyen los marcos, las fichas de Isapres y las áreas privadas. Solo se envían rutas públicas sin parámetros, títulos genéricos y eventos sin respuestas ni identificadores del CRM. Publicidad de Google y Google Signals desactivados en la etiqueta.
 
+- En Informes → Eventos filtra por `unique_page_view` y consulta el recuento por página. Cuenta la primera vista de cada página en la sesión interna, que puede diferir de la sesión de Google. Es un evento adicional que incrementa el total de eventos. Para vistas estándar usa solo `page_view`.
 - Vistas y clics mediante `page_view`, `quote_click`, `contact_click` y `schedule_click`.
 - Formularios mediante `journey_start`, `step_1_complete`, `step_2_complete`, `submission_attempt` y `submission_error`.
 - `generate_lead` requiere confirmación del CRM en portada o usuario asociado a la cotización guardada. Contrastar con el CRM, porque un bloqueo del navegador puede impedir el envío.
@@ -29,8 +38,8 @@ Un único píxel web con consentimiento publicitario. En el Administrador de eve
 
 | Evento | Disparador | Alcance de esta versión |
 | --- | --- | --- |
-| `PageView` | Carga de un documento comercial habilitado | Nosotros y Empresas |
-| `ViewContent` | Visualización de esa página comercial | Nosotros y Empresas. Se registra junto a la visita, así que ambos eventos pueden representar una misma visita. |
+| `PageView` | Primera carga elegible por página y sesión interna | Nosotros y Empresas |
+| `ViewContent` | Visualización de esa página comercial | Nosotros y Empresas. Puede repetirse en recargas aunque se omita PageView. |
 | `QuoteClick` | Clic en un enlace al cotizador | Personalizado. Solo desde las páginas habilitadas |
 | `Contact` | Clic en un enlace de WhatsApp, teléfono o correo | Solo desde las páginas habilitadas. Mide intención de contacto |
 | `FormStart` | Primer foco en un campo de portada | Preparado, desactivado |

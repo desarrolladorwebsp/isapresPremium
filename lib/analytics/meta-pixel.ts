@@ -1,5 +1,7 @@
 "use client";
 
+import { getSession } from "./journey-session";
+
 import { readJourneyConsent } from "./journey-client";
 
 const pixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() ?? "";
@@ -73,7 +75,7 @@ export function startMetaPixel() {
   fbq("set", "autoConfig", false, pixelId);
   fbq("init", pixelId);
   fbq("consent", "grant");
-  fbq("track", "PageView");
+  if (getSession("meta")?.firstView) fbq("track", "PageView");
   if (location.pathname !== "/" && approvedEvents.has("ViewContent")) {
     fbq("track", "ViewContent");
   }
